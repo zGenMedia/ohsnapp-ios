@@ -53,6 +53,8 @@ struct OhSnappApp: App {
         guard let ref = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "ref" })?.value?
             .trimmingCharacters(in: .whitespaces).lowercased(), !ref.isEmpty, ref.count <= 40 else { return }
         Prefs.set("ref", ref)
+        // Already signed in: open their profile now (same as the website).
+        if state.me != nil && state.root == .main { Task { _ = await openSavedRef() } }
     }
 }
 
@@ -87,6 +89,7 @@ struct RootView: View {
                         screen(s).navigationBarHidden(true).background(Brand.bg.ignoresSafeArea())
                     }
             }
+            IntroWall().environmentObject(state)
             if let t = state.toastText {
                 Text(t).font(Fonts.medium(15)).foregroundColor(Brand.text).multilineTextAlignment(.center)
                     .padding(.horizontal, 18).padding(.vertical, 12)
@@ -130,6 +133,7 @@ struct RootView: View {
         case .privacy: PrivacyScreen().readable()
         case .quiz: QuizScreen().readable()
         case .quick: QuickScreen().readable()
+        case .code: CodeScreen().readable()
         }
     }
 }
@@ -200,6 +204,7 @@ struct AuthScreen: View {
     @State private var err: String?
     @State private var tried = false
     @State private var sentTo: String?
+    @StateObject private var cap = Captcha()
 
     var body: some View {
         ScrollView {
@@ -250,6 +255,8 @@ struct AuthScreen: View {
                 }
             }
         }
+        Spacer().frame(height: 10)
+        CaptchaBox(c: cap)
         if let e = err { Spacer().frame(height: 8); Text(L(e)).font(Fonts.body()).foregroundColor(Brand.error) }
         Spacer().frame(height: 16)
         BigButton(busy ? "One moment…" : join ? "Create account" : "Sign in", enabled: !busy) { submit() }
@@ -274,12 +281,18 @@ struct AuthScreen: View {
         let e = email.trimmingCharacters(in: .whitespaces)
         Task {
             do {
+                let tok = try await cap.await_()
                 if join {
-                    let ready = try await Api.signUp(email: e, password: pw)
+                    let ready = try await Api.signUp(email: e, password: pw, captcha: tok)
                     if !ready { sentTo = e; busy = false; return }
-                } else { try await Api.signIn(email: e, password: pw) }
+                } else { try await Api.signIn(email: e, password: pw, captcha: tok) }
                 await state.route()
-            } catch { err = friendly(error); busy = false }
+                // Members who just signed in: someone's invite link first, else 3 seconds of new faces, then Matches.
+                if state.me != nil, !(await openSavedRef()) {
+                    await Wall.shared.show()
+                    if !Wall.shared.faces.isEmpty { state.tab = .matches }
+                }
+            } catch { err = friendly(error); busy = false; cap.reset() }
         }
     }
 }
@@ -288,6 +301,7 @@ struct ForgotScreen: View {
     @State private var email = ""
     @State private var done = false
     @State private var busy = false
+    @StateObject private var cap = Captcha()
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -298,11 +312,12 @@ struct ForgotScreen: View {
                 } else {
                     Muted("Enter your email and we will send you a link to choose a new password.")
                     Field(label: "Email", text: $email, keyboard: .emailAddress, maxLen: 120, contentType: .username)
+                    CaptchaBox(c: cap)
                     BigButton(busy ? "Sending…" : "Send reset link", enabled: !busy && email.contains("@")) {
                         busy = true
                         Task {
-                            do { try await Api.resetPassword(email: email.trimmingCharacters(in: .whitespaces)); done = true }
-                            catch { AppState.shared.fail(error, "Link not sent") }
+                            do { try await Api.resetPassword(email: email.trimmingCharacters(in: .whitespaces), captcha: try await cap.await_()); done = true }
+                            catch { cap.reset(); AppState.shared.fail(error, "Link not sent") }
                             busy = false
                         }
                     }

@@ -64,6 +64,11 @@ struct MyProfile: Decodable, Equatable {
     var heardFrom: String?
     var travelCity: String?
     var travelUntil: String?
+    // v35: profile code (= invite code), region, ethnicity, stats switch
+    var inviteCode: String?
+    var region: String?
+    var ethnicity: [String]?
+    var showStats: Bool?
 
     var pics: [String] { (photos ?? []).filter { !$0.hasPrefix("data:") } }
     var looking: [String] { lookingFor ?? [] }
@@ -123,6 +128,15 @@ struct PublicProfile: Decodable, Identifiable, Hashable {
     var likesMe: Bool?
     /// Only from who_likes_me().
     var likedAt: String?
+    /// A note sent with a request ("code" = they found me with my profile code).
+    var note: String?
+    var via: String?
+    // v35: region, ethnicity, notes and stats
+    var region: String?
+    var ethnicity: [String]?
+    var theirNote: String?
+    var myNote: String?
+    var stats: ProfileStats?
 
     var pics: [String] { (photos ?? []).filter { !$0.hasPrefix("data:") } }
     var isVerified: Bool { verified ?? false }
@@ -147,7 +161,16 @@ struct Message: Decodable, Identifiable, Hashable {
     @Txt var sender: String = ""
     @Txt var body: String = ""
     @Txt var createdAt: String = ""
+    /// Set when this message is a view-once photo.
+    var snapId: Int64?
 }
+
+/// Likes my profile received and profiles I passed on (profile_stats()).
+struct ProfileStats: Decodable, Hashable { var likes: Int = 0; var passes: Int = 0; var shown: Bool? }
+/// One face on the sign-in wall (intro_wall()).
+struct WallFace: Decodable, Hashable, Identifiable { var id: String; var displayName: String; var photo: String? }
+/// Where a view-once photo stands.
+struct SnapState: Decodable, Hashable { var id: Int64; var sender: String?; var openedAt: String?; var deletedAt: String? }
 
 struct FeedAuthor: Decodable, Hashable {
     var id: String?

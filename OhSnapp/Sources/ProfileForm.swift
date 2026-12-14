@@ -49,6 +49,8 @@ struct ProfileForm: View {
     @State private var name = ""
     @State private var country = "Canada"
     @State private var province: String?
+    @State private var region: String?
+    @State private var ethnicity: [String] = []
     @State private var city = ""
     @State private var birth = ""
     @State private var gender: String?
@@ -156,7 +158,11 @@ struct ProfileForm: View {
     @ViewBuilder private var basics: some View {
         SectionTitle("About you")
         Field(label: "First name or nickname", text: $name, error: err("name"), maxLen: 40, contentType: .givenName)
-        PickField(label: "Country", options: (Lists.homeCountries + Lists.otherCountries).map { ($0, $0) }, value: country) { country = $0 ?? "Canada"; province = nil }
+        PickField(label: "Country", options: (Lists.homeCountries + Lists.otherCountries).map { ($0, $0) }, value: country) { country = $0 ?? "Canada"; province = nil; region = nil }
+        let otherRegions = home ? [] : Regions.of(country)
+        if !otherRegions.isEmpty {
+            PickField(label: "State, province or region (optional)", options: [("", L("Choose…"))] + otherRegions.map { ($0, $0) }, value: region ?? "", verbatimOptions: true) { region = ($0 ?? "").isEmpty ? nil : $0 }
+        }
         if !home { Muted("Oh Snapp is open in Canada and the United States today. You can join now, and we open your country when enough people there have joined.") }
         if home {
             PickField(label: country == "United States" ? "State" : "Province or territory", options: regions.items, value: province, error: err("province")) { province = $0 }
@@ -185,6 +191,11 @@ struct ProfileForm: View {
             if looking.isEmpty { looking = k == "redhead" ? ["black"] : k == "black" ? ["redhead"] : ["redhead", "black"] }
         }
         Field(label: "In your own words (optional)", text: $selfDesc, hint: "Your background, your hair, how you describe yourself. For example: Irish-Jamaican, copper curls.", maxLen: 80)
+        FieldLabel("Ethnicity (optional, up to 4)")
+        ChoiceChips(options: Lists.ethnicity, selected: Set(ethnicity)) { k in
+            if let i = ethnicity.firstIndex(of: k) { ethnicity.remove(at: i) } else if ethnicity.count < 4 { ethnicity.append(k) } else { AppState.shared.toast("Choose up to 4.") }
+        }
+        Muted("Shown on your profile. Leave it blank if you would rather not say.")
         SectionTitle("Who you want to meet")
         FieldLabel("Show me")
         ChoiceChips(options: Lists.look, selected: Set(looking), error: err("looking")) { toggle(&looking, $0) }
@@ -338,6 +349,8 @@ struct ProfileForm: View {
         name = p.displayName
         country = p.homeCountry
         province = p.province
+        region = p.region
+        ethnicity = p.ethnicity ?? []
         city = p.city ?? ""
         birth = String((p.birthdate ?? "").prefix(10))
         gender = p.gender
@@ -434,6 +447,8 @@ struct ProfileForm: View {
         row["city"] = .string(city.trimmingCharacters(in: .whitespaces))
         row["country"] = .string(country)
         row["province"] = home ? AnyJSON.str(province) : AnyJSON.null
+        row["region"] = home ? AnyJSON.null : AnyJSON.str(region)
+        row["ethnicity"] = .list(ethnicity)
         row["bio"] = opt(bio)
         row["prompt_q"] = .string(promptQ)
         row["prompt_a"] = opt(promptA)

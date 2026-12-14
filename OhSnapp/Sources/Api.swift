@@ -52,14 +52,17 @@ enum Api {
 
     // MARK: account
     /// True when the account is ready (signed in), false when an email confirmation is needed first.
-    static func signUp(email: String, password: String) async throws -> Bool {
-        let r = try await client.auth.signUp(email: email, password: password)
+    /// captcha: the one-time token from the "I am human" check (Cloudflare Turnstile).
+    static func signUp(email: String, password: String, captcha: String?) async throws -> Bool {
+        let r = try await client.auth.signUp(email: email, password: password, captchaToken: captcha)
         return r.session != nil
     }
-    static func signIn(email: String, password: String) async throws { _ = try await client.auth.signIn(email: email, password: password) }
+    static func signIn(email: String, password: String, captcha: String?) async throws {
+        _ = try await client.auth.signIn(email: email, password: password, captchaToken: captcha)
+    }
     static func signOut() async { try? await client.auth.signOut() }
-    static func resetPassword(email: String) async throws {
-        try await client.auth.resetPasswordForEmail(email, redirectTo: URL(string: Config.siteURL + "#reset"))
+    static func resetPassword(email: String, captcha: String?) async throws {
+        try await client.auth.resetPasswordForEmail(email, redirectTo: URL(string: Config.siteURL + "#reset"), captchaToken: captcha)
     }
 
     // MARK: my profile
@@ -89,6 +92,10 @@ enum Api {
     }
     static func deleteAccount(photos: [String]) async throws {
         for p in photos { await removePhoto(p) }
+        // View-once photos I sent that are still stored.
+        if let d = try? await rpcData("my_snap_files"), let files = try? JSONDecoder().decode([String].self, from: d), !files.isEmpty {
+            _ = try? await client.storage.from("snaps").remove(paths: files)
+        }
         if let id = uid, let files = try? await client.storage.from("verify").list(path: id), !files.isEmpty {
             _ = try? await client.storage.from("verify").remove(paths: files.map { "\(id)/\($0.name)" })
         }
@@ -225,6 +232,50 @@ enum Api {
         _ = try await rpcData("leave_feedback", ["p_reason": .string(reason), "p_details": .str(details)])
     }
 
+    // MARK: v35 profile codes, requests with a note, stats, sign-in wall
+    /// The profile id for a code, or nil when no profile has it.
+    static func profileByCode(_ code: String) async throws -> String? { scalar(try await rpcData("profile_by_code", ["p_code": .string(code)])) }
+    /// Like + note. Returns the match id when they had already liked me.
+    static func sendRequest(_ target: String, note: String?) async throws -> String? {
+        scalar(try await rpcData("send_request", ["p_target": .string(target), "p_note": .str(note)]))
+    }
+    static func newCode() async throws -> String { scalar(try await rpcData("new_profile_code")) ?? "" }
+    static func profileStats(_ id: String) async throws -> ProfileStats? {
+        let d = try await rpcData("profile_stats", ["p_id": .string(id)])
+        if scalar(d) == nil { return nil }
+        return try decode(ProfileStats.self, d)
+    }
+    static func introWall() async throws -> [WallFace] { try await rpc("intro_wall", ["p_limit": 40], as: [WallFace].self) }
+
+    // MARK: view-once photos (private bucket "snaps")
+    static func sendSnap(_ matchId: String, _ jpeg: Data) async throws {
+        let path = "\(matchId)/\(UUID().uuidString.lowercased()).jpg"
+        try await client.storage.from("snaps").upload(path, data: jpeg, options: FileOptions(contentType: "image/jpeg", upsert: false))
+        do { _ = try await rpcData("send_snap", ["p_match": .string(matchId), "p_path": .string(path)]) }
+        catch { _ = try? await client.storage.from("snaps").remove(paths: [path]); throw error }
+    }
+    static func snapStatus(_ matchId: String) async throws -> [SnapState] {
+        let d = try await raw(client.from("snaps").select("id, sender, opened_at, deleted_at").eq("match_id", value: matchId))
+        return try decode([SnapState].self, d)
+    }
+    /// Opens a photo once. Returns (signed address valid 60 s, path).
+    static func openSnap(_ id: Int64) async throws -> (URL, String) {
+        guard let path = scalar(try await rpcData("open_snap", ["p_id": .integer(Int(id))])) else { throw ApiError(message: "This photo was already opened or has expired.") }
+        let url = try await client.storage.from("snaps").createSignedURL(path: path, expiresIn: 60)
+        return (url, path)
+    }
+    static func snapDone(_ path: String) async throws {
+        _ = try await client.storage.from("snaps").remove(paths: [path])
+        _ = try await rpcData("snaps_cleaned", ["p_paths": .list([path])])
+    }
+    static func snapScreenshot(_ id: Int64) async { _ = try? await rpcData("snap_screenshot", ["p_id": .integer(Int(id))]) }
+    static func cleanSnaps() async throws {
+        let paths = try await rpc("snaps_to_clean", as: [String].self)
+        if paths.isEmpty { return }
+        _ = try await client.storage.from("snaps").remove(paths: paths)
+        _ = try await rpcData("snaps_cleaned", ["p_paths": .list(paths)])
+    }
+
     // MARK: lounge
     static func feed() async throws -> [FeedPost] { try await rpc("lounge_feed", ["p_before": .null], as: [FeedPost].self) }
     static func post(_ body: String) async throws {
@@ -243,6 +294,9 @@ func friendly(_ e: Error) -> String {
     let full = (e as? LocalizedError)?.errorDescription ?? "\(e)"
     let m = full.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "Something went wrong"
     func has(_ s: String) -> Bool { full.range(of: s, options: .caseInsensitive) != nil }
+    if has("captcha") { return "Please finish the \"I am human\" check and try again." }
+    // Our own database messages start with a code (like SNAP_GONE: ...): show only the sentence.
+    if let r = m.range(of: "^[A-Z][A-Z_]+: ", options: .regularExpression) { return String(m[r.upperBound...].prefix(240)) }
     if let u = e as? URLError, [.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost].contains(u.code) {
         return "Could not reach Oh Snapp. Check your internet connection and try again."
     }

@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-func placeOf(_ city: String?, _ province: String?, _ country: String?) -> String {
+func placeOf(_ city: String?, _ province: String?, _ country: String?, _ otherRegion: String? = nil) -> String {
     let region: String? = province.flatMap { Lists.provinces[$0] ?? Lists.usStates[$0] }
-        ?? country.flatMap { Lists.homeCountries.contains($0) ? nil : L($0) }
+        ?? country.flatMap { Lists.homeCountries.contains($0) ? nil : [otherRegion.flatMap { $0.isEmpty ? nil : $0 }, L($0)].compactMap { $0 }.joined(separator: ", ") }
     return [city.flatMap { $0.isEmpty ? nil : $0 }, region.map { L($0) }].compactMap { $0 }.joined(separator: ", ")
 }
 

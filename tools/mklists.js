@@ -4,7 +4,8 @@
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const src = fs.readFileSync(process.argv[2] || path.join(ROOT, 'live', 'app.js'), 'utf8');
-const names = ['COMM','LOOK','GENDERS','INTENTS','PROMPTS','REASONS','PROVINCES','US_STATES','HOME_COUNTRIES','OTHER_COUNTRIES','US_CITIES','CITIES','KM','REQUEST_KINDS','EDUCATION','LANGS','INTERESTS','HAS_KIDS','WANTS_KIDS','DRINKING','SMOKING','HEARD','SAFETY_WORDS','EXIT_REASONS','QUIZ'];
+const names = ['COMM','LOOK','GENDERS','INTENTS','PROMPTS','REASONS','PROVINCES','US_STATES','HOME_COUNTRIES','OTHER_COUNTRIES','US_CITIES','CITIES','KM','REQUEST_KINDS','EDUCATION','LANGS','INTERESTS','HAS_KIDS','WANTS_KIDS','DRINKING','SMOKING','HEARD','SAFETY_WORDS','EXIT_REASONS','QUIZ','ETHNICITY'];
+global.COUNTRY_CODE = {'Canada': 'CA', 'United States': 'US'}; // filled while OTHER_COUNTRIES is read (same as the site)
 const ctx = {};
 for (const n of names) {
   const m = src.match(new RegExp('^const ' + n + ' = ', 'm'));
@@ -36,7 +37,8 @@ const out = {
   heard: pairs(ctx.HEARD), exitReasons: pairs(ctx.EXIT_REASONS),
   quiz: ctx.QUIZ.map(([q, o]) => ({ q, options: o })),
   safetyWords: ctx.SAFETY_WORDS,
+  ethnicity: pairs(ctx.ETHNICITY), countryCode: global.COUNTRY_CODE,
 };
 const file = path.join(ROOT, 'ios', 'OhSnapp', 'Resources', 'lists.json');
 fs.writeFileSync(file, JSON.stringify(out));
-console.log('lists.json: cities', out.cities.length, out.usCities.length, 'countries', out.otherCountries.length, 'quiz', out.quiz.length);
+console.log('lists.json: cities', out.cities.length, out.usCities.length, 'countries', out.otherCountries.length, 'codes', Object.keys(out.countryCode).length, 'quiz', out.quiz.length);

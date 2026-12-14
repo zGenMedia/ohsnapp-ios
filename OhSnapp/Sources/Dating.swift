@@ -450,6 +450,8 @@ struct LikesGrid: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(x.nameAge).font(Fonts.bold(15)).foregroundColor(Brand.text).lineLimit(1)
                             Text(sub(x)).font(Fonts.small()).foregroundColor(Brand.muted).lineLimit(1)
+                            // A note sent with their request: member's own words, never translated.
+                            if let n = x.note, !n.isEmpty { Text("“\(n)”").font(Fonts.small()).foregroundColor(Brand.text).lineLimit(3) }
                         }.padding(8)
                     }
                     .background(Brand.card).clipShape(RoundedRectangle(cornerRadius: 16))
@@ -493,6 +495,7 @@ struct ProfileScreen: View {
     @State private var more: PublicProfile?
     @State private var busy = false
     @State private var first = true
+    @State private var request = false
 
     var body: some View {
         Group {
@@ -548,6 +551,8 @@ struct ProfileScreen: View {
                         Text("♥  " + L(s)).font(Fonts.bold(17)).foregroundColor(Brand.text).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(RoundedRectangle(cornerRadius: 14).fill(matchId != nil || x.likesMe == true ? Brand.pink.opacity(0.22) : Brand.card2))
                     }
+                    NoteBox(p: x)
+                    StatsLine(p: x)
                     PhotoGallery(photos: photos, name: n, swipe: true, onTap: { lightbox = LightboxStart(id: $0) })
                         .photoCap().clipShape(RoundedRectangle(cornerRadius: 22)).frame(maxWidth: .infinity)
                     CardBox {
@@ -561,7 +566,7 @@ struct ProfileScreen: View {
                         let dist = x.distanceKm.map { $0 <= 5 ? L("within 5 km") : L("about \($0) km away") }
                         let a = ago(x.lastActive)
                         let active: String? = (a.isEmpty || a == "now" || a.hasSuffix("m") || a.hasSuffix("h")) ? nil : L("Active \(a) ago")
-                        Muted([placeOf(x.city, x.province, x.country), dist, Lists.genders[x.gender].map { L($0) }, active].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        Muted([placeOf(x.city, x.province, x.country, x.region), dist, Lists.genders[x.gender].map { L($0) }, active].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         if let tc = x.travelCity, !tc.isEmpty, (x.travelUntil ?? "") >= dayKey(Date()) {
                             Text(L("✈ Passport: visiting \(tc) until \(dayText(x.travelUntil))")).font(Fonts.body()).foregroundColor(Brand.warn)
                         }
@@ -589,6 +594,9 @@ struct ProfileScreen: View {
                             }
                         }
                     }
+                    if loaded && matchId == nil && x.myChoice != "like" && x.id != Api.uid {
+                        SoftButton("Send a request with a note") { request = true }.frame(maxWidth: .infinity)
+                    }
                     LinkButton("Report or block \(n)", color: Brand.muted) { more = x }.frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 8)
@@ -597,12 +605,18 @@ struct ProfileScreen: View {
         }
         .fullScreenCover(item: $lightbox) { s in Lightbox(photos: photos, name: n, i: s.id) { lightbox = nil } }
         .moreMenu($more, matchId: matchId) { Deck.shared.done.insert(x.id); state.back() }
+        .sheet(isPresented: $request) {
+            RequestSheet(p: x, done: { mid in
+                request = false; Deck.shared.done.insert(x.id); reload += 1
+                if let m = mid { state.matchPop = MatchPopInfo(p: x, matchId: m) }
+            }, close: { request = false })
+        }
     }
 
     @ViewBuilder func facts(_ x: PublicProfile) -> some View {
         let keep: (String?) -> String? = { $0 == "private" ? nil : $0 }
         let langs = (x.languages ?? []).compactMap { Lists.langs[$0] }.map { L($0) }
-        let f: [String] = [
+        let f: [String] = (x.ethnicity ?? []).compactMap { Lists.ethnicity[$0] }.map { L($0) } + [
             x.occupation.flatMap { $0.isEmpty ? nil : $0 },
             Lists.education[x.education].map { L($0) },
             x.heightCm.map { "\($0) cm" },

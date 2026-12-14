@@ -78,6 +78,8 @@ struct MeScreen: View {
                             setting(["browse_private": .bool(on)], on ? "You are browsing privately" : "People you look at can see you in Viewed you")
                         }
                     }
+                    CodeCard()
+                    StatsCard()
                     PassportCard()
                     CardBox {
                         Text(L("Invite your people")).font(Fonts.title()).foregroundColor(Brand.text)

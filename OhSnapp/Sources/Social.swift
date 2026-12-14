@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import Supabase
 import UIKit
 
@@ -167,6 +168,11 @@ struct ChatScreen: View {
     @State private var more: PublicProfile?
     @State private var shown = Set<Int64>()
     @State private var stop: (() async -> Void)?
+    // View-once photos: where each stands, the photo picked to send, the one open now.
+    @State private var snapSt: [Int64: SnapState] = [:]
+    @State private var snapItem: PhotosPickerItem?
+    @State private var snapData: SnapPick?
+    @State private var snapOpen: SnapOpen?
 
     var body: some View {
         let me = Api.uid
@@ -200,6 +206,11 @@ struct ChatScreen: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Field(label: "Say hi to \(m.other.displayName)…", text: $text, maxLen: 2000, multiline: true)
+                PhotosPicker(selection: $snapItem, matching: .images) {
+                    Image(systemName: "camera.fill").font(.system(size: 18, weight: .bold)).foregroundColor(Brand.text)
+                        .frame(width: 48, height: 48).background(RoundedRectangle(cornerRadius: 14).fill(Brand.card))
+                }
+                .accessibilityLabel(L("Send a view-once photo"))
                 BigButton("Send", enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending) {
                     let hits = flaggedWords(text)
                     if hits.isEmpty { sendNow() } else { check = hits }
@@ -210,6 +221,23 @@ struct ChatScreen: View {
         }
         .wordCheck($check, post: false) { sendNow() }
         .moreMenu($more, matchId: m.matchId) { state.home(.matches) }
+        .onChange(of: snapItem) { item in
+            guard let item else { return }
+            snapItem = nil
+            Task { if let d = try? await item.loadTransferable(type: Data.self) { snapData = SnapPick(data: d) } else { state.toast("This photo could not be opened. Try another one.") } }
+        }
+        .sheet(item: $snapData) { pick in
+            SnapSendSheet(data: pick.data, to: m.other.displayName, send: { jpeg in
+                try await Api.sendSnap(m.matchId, jpeg); add(try await Api.messages(m.matchId)); await loadSnaps()
+            }, close: { snapData = nil })
+        }
+        .fullScreenCover(item: $snapOpen) { o in
+            SnapViewer(url: o.url, path: o.path, snapId: o.snapId, from: m.other.displayName, report: { snapOpen = nil; more = m.other }) { snapOpen = nil }
+        }
+        .task {
+            await loadSnaps()
+            try? await Api.cleanSnaps()
+        }
         .task {
             if let d = state.draft { text = d; state.draft = nil }
             do { add(try await Api.messages(m.matchId)) } catch { state.fail(error, "Could not load messages") }
@@ -223,7 +251,20 @@ struct ChatScreen: View {
             if mine { Spacer(minLength: 40) }
             VStack(alignment: .leading, spacing: 4) {
                 // Received messages with a word from the safety list are folded until you choose to see them.
-                if !mine && !shown.contains(x.id) && !flaggedWords(x.body).isEmpty {
+                if let sid = x.snapId {
+                    let st = snapSt[sid]
+                    let gone = st?.openedAt != nil || st?.deletedAt != nil
+                    if mine { Text("📸 " + L("View-once photo") + " · " + L(gone ? "Opened" : "Not opened yet")).font(Fonts.body(17)).foregroundColor(Brand.text) }
+                    else if gone { Text("📸 " + L("Photo opened")).font(Fonts.body(17)).foregroundColor(Brand.muted) }
+                    else {
+                        Button { openSnap(sid) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("📸 " + L("Tap to view")).font(Fonts.bold(17)).foregroundColor(Brand.text)
+                                Text(L("Opens once, then it is deleted")).font(Fonts.small()).foregroundColor(Brand.muted)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                } else if !mine && !shown.contains(x.id) && !flaggedWords(x.body).isEmpty {
                     Text(L("Heads-up: this message has words from the safety list.")).font(Fonts.body()).foregroundColor(Brand.muted)
                     LinkButton("Show message") { shown.insert(x.id) }
                 } else {
@@ -242,6 +283,17 @@ struct ChatScreen: View {
         var all = msgs
         for x in xs where !all.contains(where: { $0.id == x.id }) { all.append(x) }
         msgs = all.sorted { $0.id < $1.id }
+        if xs.contains(where: { $0.snapId != nil && snapSt[$0.snapId!] == nil }) { Task { await loadSnaps() } }
+    }
+    private func loadSnaps() async {
+        if let l = try? await Api.snapStatus(m.matchId) { for s in l { snapSt[s.id] = s } }
+    }
+    private func openSnap(_ id: Int64) {
+        Task {
+            do { let (u, p) = try await Api.openSnap(id); snapOpen = SnapOpen(url: u, path: p, snapId: id) }
+            catch { state.toast(friendly(error)) }
+            var s = snapSt[id] ?? SnapState(id: id); s.openedAt = nowIso(); snapSt[id] = s
+        }
     }
 
     private func sendNow() {

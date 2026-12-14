@@ -13,6 +13,7 @@ enum Screen: Hashable {
     case privacy
     case quiz
     case quick
+    case code
 }
 
 /// The bottom screen: what the member sees with nothing opened on top.

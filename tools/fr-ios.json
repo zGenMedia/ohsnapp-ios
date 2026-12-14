@@ -5,5 +5,9 @@
  "off": "désactivé",
  "Open": "Ouvert",
  "Closed": "Fermé",
- "you": "vous"
+ "you": "vous",
+ "The iPhone cannot block screenshots. If one is taken, the sender is told in the chat.": "L'iPhone ne peut pas bloquer les captures d'écran. Si quelqu'un en prend une, l'expéditeur en est averti dans la conversation.",
+ "Screen recording is on, so this photo is hidden.": "L'enregistrement de l'écran est actif, alors cette photo est masquée.",
+ "This photo could not load.": "Cette photo n'a pas pu se charger.",
+ "This photo was already opened or has expired.": "Cette photo a déjà été ouverte ou a expiré."
 }

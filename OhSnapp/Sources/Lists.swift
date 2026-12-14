@@ -34,10 +34,14 @@ struct ListsData: Decodable {
     let requestKinds, education, langs, interests, hasKids, wantsKids, drinking, smoking, heard, exitReasons: Pairs
     let quiz: [QuizItem]
     let safetyWords: String
+    let ethnicity: Pairs
+    /// English country name -> ISO code (for regions.json).
+    let countryCode: [String: String]
 
     enum CodingKeys: String, CodingKey {
         case community, communityShort, look, genders, intents, reasons, provinces, usStates, prompts, homeCountries, otherCountries,
-             cities, usCities, requestKinds, education, langs, interests, hasKids, wantsKids, drinking, smoking, heard, exitReasons, quiz, safetyWords
+             cities, usCities, requestKinds, education, langs, interests, hasKids, wantsKids, drinking, smoking, heard, exitReasons, quiz, safetyWords,
+             ethnicity, countryCode
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +58,7 @@ struct ListsData: Decodable {
         drinking = try c.decode(Pairs.self, forKey: .drinking); smoking = try c.decode(Pairs.self, forKey: .smoking)
         heard = try c.decode(Pairs.self, forKey: .heard); exitReasons = try c.decode(Pairs.self, forKey: .exitReasons)
         quiz = try c.decode([QuizItem].self, forKey: .quiz); safetyWords = try c.decode(String.self, forKey: .safetyWords)
+        ethnicity = try c.decode(Pairs.self, forKey: .ethnicity); countryCode = try c.decode([String: String].self, forKey: .countryCode)
     }
 }
 
@@ -103,4 +108,6 @@ enum Lists {
     static var exitReasons: Pairs { data.exitReasons }
     static var quiz: [QuizItem] { data.quiz }
     static var safetyWords: String { data.safetyWords }
+    static var ethnicity: Pairs { data.ethnicity }
+    static var countryCode: [String: String] { data.countryCode }
 }
