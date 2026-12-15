@@ -553,6 +553,7 @@ struct ProfileScreen: View {
                     }
                     NoteBox(p: x)
                     StatsLine(p: x)
+                    if let mid = matchId { ProfileGiftsRow(p: x, matchId: mid) { more = x } }
                     PhotoGallery(photos: photos, name: n, swipe: true, onTap: { lightbox = LightboxStart(id: $0) })
                         .photoCap().clipShape(RoundedRectangle(cornerRadius: 22)).frame(maxWidth: .infinity)
                     CardBox {

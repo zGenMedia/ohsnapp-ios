@@ -69,6 +69,10 @@ struct MyProfile: Decodable, Equatable {
     var region: String?
     var ethnicity: [String]?
     var showStats: Bool?
+    /// My wishlist link (only my matches can see it; v37).
+    var wishlistUrl: String?
+    // v36: photo + name on my invite link preview. nil = default: on, but off in Quebec and for private profiles.
+    var shareFace: Bool?
 
     var pics: [String] { (photos ?? []).filter { !$0.hasPrefix("data:") } }
     var looking: [String] { lookingFor ?? [] }
@@ -163,6 +167,8 @@ struct Message: Decodable, Identifiable, Hashable {
     @Txt var createdAt: String = ""
     /// Set when this message is a view-once photo.
     var snapId: Int64?
+    /// Set when this message is a gift (v37).
+    var giftId: Int64?
 }
 
 /// Likes my profile received and profiles I passed on (profile_stats()).

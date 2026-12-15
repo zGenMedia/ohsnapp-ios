@@ -80,6 +80,7 @@ struct MeScreen: View {
                     }
                     CodeCard()
                     StatsCard()
+                    GiftsCard()
                     PassportCard()
                     CardBox {
                         Text(L("Invite your people")).font(Fonts.title()).foregroundColor(Brand.text)
@@ -196,6 +197,7 @@ struct InviteScreen: View {
             }
         }
         SoftButton("Copy link", full: true) { UIPasteboard.general.string = link; state.toast("Link copied") }
+        LinkPreviewCard(code: code)
         CardBox {
             Text(L("Your circle")).font(Fonts.title()).foregroundColor(Brand.text)
             if let by = st.invitedBy { Muted("Invited you: \(by.displayName ?? "")") }

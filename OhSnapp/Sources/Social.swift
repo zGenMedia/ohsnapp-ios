@@ -173,6 +173,7 @@ struct ChatScreen: View {
     @State private var snapItem: PhotosPickerItem?
     @State private var snapData: SnapPick?
     @State private var snapOpen: SnapOpen?
+    @State private var giftOpen = false
 
     var body: some View {
         let me = Api.uid
@@ -206,6 +207,11 @@ struct ChatScreen: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Field(label: "Say hi to \(m.other.displayName)…", text: $text, maxLen: 2000, multiline: true)
+                Button { giftOpen = true } label: {
+                    Image(systemName: "gift.fill").font(.system(size: 18, weight: .bold)).foregroundColor(Brand.text)
+                        .frame(width: 48, height: 48).background(RoundedRectangle(cornerRadius: 14).fill(Brand.card))
+                }
+                .buttonStyle(.plain).accessibilityLabel(L("Send a gift"))
                 PhotosPicker(selection: $snapItem, matching: .images) {
                     Image(systemName: "camera.fill").font(.system(size: 18, weight: .bold)).foregroundColor(Brand.text)
                         .frame(width: 48, height: 48).background(RoundedRectangle(cornerRadius: 14).fill(Brand.card))
@@ -231,6 +237,10 @@ struct ChatScreen: View {
                 try await Api.sendSnap(m.matchId, jpeg); add(try await Api.messages(m.matchId)); await loadSnaps()
             }, close: { snapData = nil })
         }
+        .sheet(isPresented: $giftOpen) {
+            GiftSheet(to: m.other.displayName, matchId: m.matchId, sent: { if let xs = try? await Api.messages(m.matchId) { add(xs) } }, close: { giftOpen = false })
+                .environmentObject(state)
+        }
         .fullScreenCover(item: $snapOpen) { o in
             SnapViewer(url: o.url, path: o.path, snapId: o.snapId, from: m.other.displayName, report: { snapOpen = nil; more = m.other }) { snapOpen = nil }
         }
@@ -251,7 +261,9 @@ struct ChatScreen: View {
             if mine { Spacer(minLength: 40) }
             VStack(alignment: .leading, spacing: 4) {
                 // Received messages with a word from the safety list are folded until you choose to see them.
-                if let sid = x.snapId {
+                if x.giftId != nil {
+                    GiftBubble(body0: x.body, mine: mine, otherName: m.other.displayName)
+                } else if let sid = x.snapId {
                     let st = snapSt[sid]
                     let gone = st?.openedAt != nil || st?.deletedAt != nil
                     if mine { Text("📸 " + L("View-once photo") + " · " + L(gone ? "Opened" : "Not opened yet")).font(Fonts.body(17)).foregroundColor(Brand.text) }

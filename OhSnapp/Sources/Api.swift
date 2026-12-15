@@ -105,12 +105,14 @@ enum Api {
     /// Everything we hold about me, as JSON text (adds quiz answers and profile views, like the website).
     static func exportData() async throws -> String {
         let base = try await rpcData("export_my_data")
+        let gifts = try? await rpcData("export_my_gifts")
         guard let extra = try? await rpcData("export_my_engagement"),
               var a = try? JSONSerialization.jsonObject(with: base) as? [String: Any],
               let b = try? JSONSerialization.jsonObject(with: extra) as? [String: Any] else {
             return String(decoding: base, as: UTF8.self)
         }
         a.merge(b) { x, _ in x }
+        if let gifts, let g = try? JSONSerialization.jsonObject(with: gifts) as? [String: Any] { a.merge(g) { x, _ in x } }
         let out = (try? JSONSerialization.data(withJSONObject: a, options: [.prettyPrinted, .sortedKeys])) ?? base
         return String(decoding: out, as: UTF8.self)
     }
@@ -269,6 +271,11 @@ enum Api {
         _ = try await rpcData("snaps_cleaned", ["p_paths": .list([path])])
     }
     static func snapScreenshot(_ id: Int64) async { _ = try? await rpcData("snap_screenshot", ["p_id": .integer(Int(id))]) }
+
+    // MARK: gifts you earn (no money) and the wishlist link (v37)
+    static func giftWallet() async throws -> GiftWallet { try await rpc("gift_wallet", as: GiftWallet.self) }
+    static func sendGift(_ matchId: String, _ kind: String) async throws { _ = try await rpcData("send_gift", ["p_match": .string(matchId), "p_kind": .string(kind)]) }
+    static func matchWishlist(_ matchId: String) async throws -> String? { scalar(try await rpcData("match_wishlist", ["p_match": .string(matchId)])) }
     static func cleanSnaps() async throws {
         let paths = try await rpc("snaps_to_clean", as: [String].self)
         if paths.isEmpty { return }
