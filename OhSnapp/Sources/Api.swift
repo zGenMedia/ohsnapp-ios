@@ -161,11 +161,33 @@ enum Api {
     // MARK: matches & chat
     static func matches() async throws -> [MatchRow] { try await rpc("my_matches", as: [MatchRow].self) }
     static func messages(_ matchId: String) async throws -> [Message] {
-        let d = try await raw(client.from("messages").select().eq("match_id", value: matchId).order("created_at", ascending: true).limit(500))
-        return try decode([Message].self, d)
+        // Newest 500, shown oldest first (same as the website).
+        let d = try await raw(client.from("messages").select().eq("match_id", value: matchId).order("created_at", ascending: false).limit(500))
+        return try decode([Message].self, d).reversed()
     }
-    static func send(_ matchId: String, _ body: String) async throws {
-        try await client.from("messages").insert(["match_id": .string(matchId), "sender": .string(try me()), "body": .string(body)] as Row).execute()
+    static func send(_ matchId: String, _ body: String, replyTo: Int64? = nil) async throws {
+        var row: Row = ["match_id": .string(matchId), "sender": .string(try me()), "body": .string(body)]
+        if let replyTo { row["reply_to"] = .integer(Int(replyTo)) }
+        try await client.from("messages").insert(row).execute()
+    }
+    // MARK: v37 chat: rules, unread, turn off chat
+    static func chatRules() async -> ChatRules { (try? await rpc("chat_rules", as: ChatRules.self)) ?? ChatRules() }
+    static func unread() async -> UnreadCount { (try? await rpc("unread_chats", as: UnreadCount.self)) ?? UnreadCount() }
+    static func markRead(_ matchId: String) async { _ = try? await rpcData("mark_chat_read", ["p_match": .string(matchId)]) }
+    static func setChatOff(_ other: String, off: Bool) async throws {
+        _ = try await rpcData("set_chat_off", ["p_other": .string(other), "p_off": .bool(off)])
+    }
+    /// Any new message in any of my chats (RLS sends only mine). Returns a function that stops listening.
+    static func inbox(onMessage: @escaping @MainActor (Message) -> Void) async -> (() async -> Void) {
+        let ch = client.channel("inbox-\(UUID().uuidString.lowercased())")
+        let stream = ch.postgresChange(InsertAction.self, schema: "public", table: "messages")
+        let task = Task {
+            for await a in stream {
+                if let m = try? a.decodeRecord(as: Message.self, decoder: jsonIn) { await onMessage(m) }
+            }
+        }
+        do { try await ch.subscribeWithError() } catch { logError("\(error)", "inbox live updates") }
+        return { task.cancel(); await client.removeChannel(ch) }
     }
     /// Live messages for one chat. Returns a function that stops listening.
     static func listen(_ matchId: String, onMessage: @escaping @MainActor (Message) -> Void) async -> (() async -> Void) {
@@ -257,14 +279,22 @@ enum Api {
         catch { _ = try? await client.storage.from("snaps").remove(paths: [path]); throw error }
     }
     static func snapStatus(_ matchId: String) async throws -> [SnapState] {
-        let d = try await raw(client.from("snaps").select("id, sender, opened_at, deleted_at").eq("match_id", value: matchId))
+        let d = try await raw(client.from("snaps").select("id, sender, opened_at, deleted_at, kind").eq("match_id", value: matchId))
         return try decode([SnapState].self, d)
     }
-    /// Opens a photo once. Returns (signed address valid 60 s, path).
-    static func openSnap(_ id: Int64) async throws -> (URL, String) {
-        guard let path = scalar(try await rpcData("open_snap", ["p_id": .integer(Int(id))])) else { throw ApiError(message: "This photo was already opened or has expired.") }
-        let url = try await client.storage.from("snaps").createSignedURL(path: path, expiresIn: 60)
-        return (url, path)
+    /// Opens a photo or video once. Returns (signed address valid 60 s, path, is video).
+    static func openSnap(_ id: Int64) async throws -> (URL, String, Bool) {
+        let d = try await rpcData("open_snap2", ["p_id": .integer(Int(id))])
+        guard scalar(d) != nil, let o = try? decode(SnapOpen2.self, d) else { throw ApiError(message: "This photo was already opened or has expired.") }
+        let url = try await client.storage.from("snaps").createSignedURL(path: o.path, expiresIn: 60)
+        return (url, o.path, o.kind == "video")
+    }
+    /// A view-once video (mp4 or mov, already made small).
+    static func sendSnapVideo(_ matchId: String, _ data: Data, mov: Bool = false) async throws {
+        let path = "\(matchId)/\(UUID().uuidString.lowercased()).\(mov ? "mov" : "mp4")"
+        try await client.storage.from("snaps").upload(path, data: data, options: FileOptions(contentType: mov ? "video/quicktime" : "video/mp4", upsert: false))
+        do { _ = try await rpcData("send_snap", ["p_match": .string(matchId), "p_path": .string(path)]) }
+        catch { _ = try? await client.storage.from("snaps").remove(paths: [path]); throw error }
     }
     static func snapDone(_ path: String) async throws {
         _ = try await client.storage.from("snaps").remove(paths: [path])

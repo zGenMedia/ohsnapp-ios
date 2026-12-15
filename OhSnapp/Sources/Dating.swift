@@ -325,16 +325,23 @@ struct KebabButton: View {
 struct MoreMenu: ViewModifier {
     @Binding var person: PublicProfile?
     let matchId: String?
+    /// In a chat: whether chat is turned off with this person (v37). Nil elsewhere.
+    var chatOff: Binding<Bool>? = nil
     let onRemoved: () -> Void
     @State private var confirm: String?   // "unmatch" or "block"
     @State private var reporting: PublicProfile?
     @State private var target: PublicProfile?
+    @State private var offTarget: PublicProfile?
     @EnvironmentObject var state: AppState
 
     func body(content: Content) -> some View {
         let n = person?.displayName ?? target?.displayName ?? ""
         return content
             .confirmationDialog(n, isPresented: Binding(get: { person != nil }, set: { if !$0 { person = nil } }), titleVisibility: .visible) {
+                if matchId != nil, let co = chatOff {
+                    if co.wrappedValue { Button(L("Turn chat back on")) { if let p = person { chatOn(p, co) } } }
+                    else { Button(L("Turn off chat with \(n)")) { offTarget = person } }
+                }
                 if matchId != nil { Button(L("Unmatch"), role: .destructive) { target = person; confirm = "unmatch" } }
                 Button(L("Report \(n)")) { reporting = person }
                 Button(L("Block \(n)"), role: .destructive) { target = person; confirm = "block" }
@@ -349,7 +356,25 @@ struct MoreMenu: ViewModifier {
                 Text(confirm == "unmatch" ? L("The chat closes for both of you and you will not see each other in Discover again.")
                      : L("You will not see each other anywhere on Oh Snapp, and any match or chat ends. \(target?.displayName ?? "") is not told."))
             }
+            .alert(L("Turn off chat with \(offTarget?.displayName ?? "")?"), isPresented: Binding(get: { offTarget != nil }, set: { if !$0 { offTarget = nil } })) {
+                Button(L("Turn off chat")) { if let p = offTarget, let co = chatOff { chatOffNow(p, co) }; offTarget = nil }
+                Button(L("Cancel"), role: .cancel) { offTarget = nil }
+            } message: {
+                Text(chatOffText(offTarget?.displayName ?? ""))
+            }
             .sheet(item: $reporting) { p in ReportSheet(p: p, close: { reporting = nil }) { blocked in reporting = nil; if blocked { onRemoved() } }.environmentObject(state) }
+    }
+    private func chatOffNow(_ p: PublicProfile, _ co: Binding<Bool>) {
+        Task {
+            do { try await Api.setChatOff(p.id, off: true); state.toast("Chat is off with \(p.displayName)"); co.wrappedValue = true }
+            catch { state.fail(error, "Not saved") }
+        }
+    }
+    private func chatOn(_ p: PublicProfile, _ co: Binding<Bool>) {
+        Task {
+            do { try await Api.setChatOff(p.id, off: false); state.toast("Chat is on again with \(p.displayName)"); co.wrappedValue = false }
+            catch { state.fail(error, "Not saved") }
+        }
     }
     private var confirmTitle: String {
         let n = target?.displayName ?? ""
@@ -370,8 +395,8 @@ struct MoreMenu: ViewModifier {
 }
 
 extension View {
-    func moreMenu(_ person: Binding<PublicProfile?>, matchId: String? = nil, onRemoved: @escaping () -> Void) -> some View {
-        modifier(MoreMenu(person: person, matchId: matchId, onRemoved: onRemoved))
+    func moreMenu(_ person: Binding<PublicProfile?>, matchId: String? = nil, chatOff: Binding<Bool>? = nil, onRemoved: @escaping () -> Void) -> some View {
+        modifier(MoreMenu(person: person, matchId: matchId, chatOff: chatOff, onRemoved: onRemoved))
     }
 }
 

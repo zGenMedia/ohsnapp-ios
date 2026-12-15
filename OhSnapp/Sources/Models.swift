@@ -155,6 +155,10 @@ struct MatchRow: Decodable, Hashable {
     var lastBody: String?
     var lastAt: String?
     var lastSender: String?
+    /// I turned chat off with this person (v37).
+    var chatOff: Bool?
+    /// Messages from them I have not read yet (v37).
+    var unread: Int?
 }
 
 struct SwipeRow: Decodable, Hashable { var kind: String; var at: String; var other: PublicProfile }
@@ -165,18 +169,27 @@ struct Message: Decodable, Identifiable, Hashable {
     @Txt var sender: String = ""
     @Txt var body: String = ""
     @Txt var createdAt: String = ""
-    /// Set when this message is a view-once photo.
+    /// Set when this message is a view-once photo or video.
     var snapId: Int64?
     /// Set when this message is a gift (v37).
     var giftId: Int64?
+    /// The message this one answers (v37).
+    var replyTo: Int64?
 }
+
+/// Chat rules from chat_rules(): how many days messages stay (0 = kept), video limits.
+struct ChatRules: Decodable, Hashable { var keepDays: Int = 30; var videoSeconds: Int = 30; var videoMb: Int = 30 }
+/// For the Matches tab badge (unread_chats()).
+struct UnreadCount: Decodable, Hashable { var chats: Int = 0; var messages: Int = 0 }
+/// What open_snap2 gives back.
+struct SnapOpen2: Decodable { var path: String; var kind: String? }
 
 /// Likes my profile received and profiles I passed on (profile_stats()).
 struct ProfileStats: Decodable, Hashable { var likes: Int = 0; var passes: Int = 0; var shown: Bool? }
 /// One face on the sign-in wall (intro_wall()).
 struct WallFace: Decodable, Hashable, Identifiable { var id: String; var displayName: String; var photo: String? }
 /// Where a view-once photo stands.
-struct SnapState: Decodable, Hashable { var id: Int64; var sender: String?; var openedAt: String?; var deletedAt: String? }
+struct SnapState: Decodable, Hashable { var id: Int64; var sender: String?; var openedAt: String?; var deletedAt: String?; var kind: String? }
 
 struct FeedAuthor: Decodable, Hashable {
     var id: String?

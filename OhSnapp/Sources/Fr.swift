@@ -189,5 +189,19 @@ extension Fr {
         (#"Say hi to (.+)…"#, { g in "Dites bonjour à \(g[0])…" }),
         (#"(\d+) / 600"#, { g in "\(g[0]) / 600" }),
         (#"(.+) · VIP"#, { g in "\(g[0]) · VIP" }),
-        (#"(.+), chosen"#, { g in "\(tt(g[0])), choisi" }),    ]
+        (#"(.+), chosen"#, { g in "\(tt(g[0])), choisi" }),
+        // v37 chat
+        (#"(\d+) unread messages"#, { g in "\(g[0]) messages non lus" }),
+        (#"Messages disappear (\d+) days after they are sent\. Photos and videos disappear once they are opened\."#, { g in "Les messages disparaissent \(g[0]) jours après leur envoi. Les photos et les vidéos disparaissent dès qu'elles sont ouvertes." }),
+        (#"Messages disappear (\d+) days after they are sent\."#, { g in "Les messages disparaissent \(g[0]) jours après leur envoi." }),
+        (#"Disappears in (\d+) days"#, { g in "Disparaît dans \(g[0]) jours" }),
+        (#"Turn off chat with (.+)\?"#, { g in "Désactiver la conversation avec \(g[0])?" }),
+        (#"Turn off chat with (.+)"#, { g in "Désactiver la conversation avec \(g[0])" }),
+        (#"You look offline to (.+)\."#, { g in "Vous paraissez hors ligne pour \(g[0])." }),
+        (#"Messages (.+) sends are held back until you turn chat on again\."#, { g in "Les messages de \(g[0]) sont retenus jusqu'à ce que vous réactiviez la conversation." }),
+        (#"(.+) is not told, and you stay matched\. This is not a block: you can turn chat back on at any time from the ••• menu\."#, { g in "\(g[0]) n'est pas averti·e, et vous restez jumelés. Ce n'est pas un blocage : vous pouvez réactiver la conversation en tout temps à partir du menu •••." }),
+        (#"Chat is on again with (.+)"#, { g in "Conversation réactivée avec \(g[0])" }),
+        (#"Chat is off with (.+)"#, { g in "Conversation désactivée avec \(g[0])" }),
+        (#"Show older chats \((\d+)\)"#, { g in "Voir les conversations plus anciennes (\(g[0]))" }),
+    ]
 }
