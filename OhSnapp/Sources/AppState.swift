@@ -96,9 +96,11 @@ final class AppState: ObservableObject {
         tab = nothingYet ? .discover : .matches
         replaceAll(.main)
         await Api.touch()
+        await Inbox.shared.start()
     }
     func reloadMe() async { if let p = try? await Api.myProfile() { me = p } }
     func signOut() async {
+        await Inbox.shared.stop()
         await Api.signOut()
         me = nil; tab = .discover; replaceAll(.welcome)
     }

@@ -358,7 +358,7 @@ struct SnapViewer: View {
 }
 
 struct SnapPick: Identifiable { let id = UUID(); let data: Data }
-struct SnapOpen: Identifiable { let url: URL; let path: String; let snapId: Int64; var id: Int64 { snapId } }
+struct SnapOpen: Identifiable { let url: URL; let path: String; let snapId: Int64; var video = false; var id: Int64 { snapId } }
 
 // MARK: - Sign-in wall: newest members (not private) for 3 seconds
 

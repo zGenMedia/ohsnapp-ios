@@ -44,7 +44,8 @@ struct OhSnappApp: App {
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { a in if let u = a.webpageURL { rememberInvite(u) } }
         }
         .onChange(of: phase) { p in
-            if p == .active { Online.shared.start() } else { Online.shared.stop() }
+            if p == .active { Online.shared.start(); Task { await Inbox.shared.start(); await Inbox.shared.refresh() } }
+            else { Online.shared.stop(); Task { await Inbox.shared.stop() } }
         }
     }
 
@@ -332,6 +333,7 @@ struct ForgotScreen: View {
 
 struct MainScreen: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject var inbox = Inbox.shared
     var body: some View {
         TabView(selection: Binding(get: { state.tab }, set: { t in
             if t == .discover && state.tab != .discover { Deck.shared.reset() }
@@ -343,6 +345,7 @@ struct MainScreen: View {
                     .background(Brand.bg.ignoresSafeArea())
                     .safeAreaInset(edge: .bottom, spacing: 0) { AdBanner() }
                     .tabItem { Label(L(t.label), systemImage: t.icon) }
+                    .badge(t == .matches ? inbox.unread : 0)
                     .tag(t)
             }
         }
