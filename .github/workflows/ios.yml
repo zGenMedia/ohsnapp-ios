@@ -36,6 +36,21 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|unused)|BUILD (SUCCEEDED|FAILED)" | head -300
 
+      - name: Build the iPhone file for the website (unsigned; Sideloadly signs it on the person's computer)
+        run: |
+          set -o pipefail
+          # No ads in the website file: an empty banner id means no ad is loaded (Ads.swift).
+          xcodebuild -project OhSnapp.xcodeproj -scheme OhSnapp -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" OHSNAPP_BANNER_ID="" build 2>&1 | tee device-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
+          APP=$(ls -d dd-device/Build/Products/Release-iphoneos/*.app | head -1)
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" -c "Print CFBundleIdentifier" -c "Print OhSnappBannerID" "Payload/$(basename "$APP")/Info.plist" | tee ipa-info.txt
+          lipo -info "Payload/$(basename "$APP")/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "Payload/$(basename "$APP")/Info.plist")" | tee -a ipa-info.txt
+          zip -qry OhSnapp.ipa Payload
+          shasum -a 256 OhSnapp.ipa | tee -a ipa-info.txt
+          ls -l OhSnapp.ipa | tee -a ipa-info.txt
+
       - name: Run and take screenshots
         run: |
           APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app | head -1)
@@ -61,7 +76,7 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          cp build.log build-info.txt fr-check.txt out/ 2>/dev/null || true
+          cp build.log build-info.txt fr-check.txt device-build.log ipa-info.txt OhSnapp.ipa out/ 2>/dev/null || true
           grep -E "error:" build.log | sort -u > out/errors.txt || true
           cp -r shots out/ 2>/dev/null || true
           echo "source commit: $GITHUB_SHA ($GITHUB_REF_NAME)" >> out/build-info.txt
