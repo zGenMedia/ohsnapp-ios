@@ -176,7 +176,12 @@ struct WelcomeScreen: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             GeometryReader { g in
+                // On wide screens (iPad, landscape) the photo is cut top and bottom: keep the top 12% off-screen at most,
+                // so both heads stay in the clear upper part of the screen (never cut off heads). Same as the Android app.
+                let imgH = 1200 * max(g.size.width / 896, g.size.height / 1200)
+                let top = min(max(imgH - g.size.height, 0), imgH * 0.12)
                 Image("couple_garden").resizable().scaledToFill()
+                    .frame(width: g.size.width, height: imgH).offset(y: -top)
                     .frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
                     .accessibilityLabel(L("A redheaded woman and a Black man standing together in a rose garden at night"))
             }
