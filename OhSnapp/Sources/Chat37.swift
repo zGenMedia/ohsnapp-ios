@@ -180,7 +180,7 @@ struct VideoSendSheet: View {
         Task { @MainActor in
             while playing {
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                if p.currentTime().seconds >= end { p.pause(); p.seek(to: CMTime(seconds: start, preferredTimescale: 600)); playing = false }
+                if p.currentTime().seconds >= end { p.pause(); _ = await p.seek(to: CMTime(seconds: start, preferredTimescale: 600)); playing = false }
             }
         }
     }
