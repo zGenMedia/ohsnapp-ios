@@ -42,6 +42,9 @@ enum Api {
     private static func rpc<T: Decodable>(_ fn: String, _ params: Row? = nil, as t: T.Type) async throws -> T {
         try decode(T.self, try await rpcData(fn, params))
     }
+    /// For features kept in their own files (Alerts.swift).
+    static func rpcPublic<T: Decodable>(_ fn: String, _ params: Row?, as t: T.Type) async throws -> T { try await rpc(fn, params, as: t) }
+    static func rpcPublicData(_ fn: String, _ params: Row?) async throws -> Data { try await rpcData(fn, params) }
     /// Text of a reply that may be null (e.g. a match id).
     private static func scalar(_ data: Data) -> String? {
         let s = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,6 +95,7 @@ enum Api {
     }
     static func deleteAccount(photos: [String]) async throws {
         for p in photos { await removePhoto(p) }
+        await Vip.deleteMyFiles()
         // View-once photos I sent that are still stored.
         if let d = try? await rpcData("my_snap_files"), let files = try? JSONDecoder().decode([String].self, from: d), !files.isEmpty {
             _ = try? await client.storage.from("snaps").remove(paths: files)
@@ -140,6 +144,11 @@ enum Api {
     static func discover(sameCity: Bool, again: Bool = false) async throws -> [PublicProfile] {
         try await rpc("discover", ["p_limit": 20, "p_same_city": .bool(sameCity), "p_again": .bool(again)], as: [PublicProfile].self)
     }
+    /// Nearby board (v44): people in an area (nil = my own area), km 0 = anywhere, 24 at a time.
+    /// at = when the board was opened (034): the online / today / yesterday order stays put until Refresh.
+    static func board(lat: Double?, lng: Double?, city: String?, km: Int, offset: Int, at: String? = nil) async throws -> [PublicProfile] {
+        try await rpc("board_near", ["p_lat": .dbl(lat), "p_lng": .dbl(lng), "p_city": .str(city), "p_km": .integer(km), "p_offset": .integer(offset), "p_limit": 24, "p_at": .str(at)], as: [PublicProfile].self)
+    }
     static func likeStatus() async throws -> LikeStatus { try await rpc("like_status", as: LikeStatus.self) }
     /// like / pass / save. Returns the match id when it is a match.
     static func swipe(_ target: String, _ kind: String) async throws -> String? {
@@ -147,6 +156,10 @@ enum Api {
     }
     /// People who liked me and are waiting for my answer.
     static func whoLikesMe() async throws -> [PublicProfile] { try await rpc("who_likes_me", as: [PublicProfile].self) }
+    /// Everyone who likes me, matches and people I already answered too (the list behind the likes number).
+    static func myLikes(_ offset: Int = 0, limit: Int = 60) async throws -> [PublicProfile] {
+        try await rpc("my_likes", ["p_limit": .integer(limit), "p_offset": .integer(offset)], as: [PublicProfile].self)
+    }
     /// One full profile plus where I stand with them. Nil when not available.
     static func profileView(_ id: String) async throws -> PublicProfile? {
         let d = try await rpcData("profile_view", ["p_id": .string(id)])

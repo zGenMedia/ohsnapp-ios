@@ -11,5 +11,12 @@
  "This photo could not load.": "Cette photo n'a pas pu se charger.",
  "This photo was already opened or has expired.": "Cette photo a déjà été ouverte ou a expiré.",
  "Screen recording is on, so this video is hidden.": "L'enregistrement de l'écran est actif, alors cette vidéo est masquée.",
- "This video cannot be sent from this device.": "Cette vidéo ne peut pas être envoyée à partir de cet appareil."
+ "This video cannot be sent from this device.": "Cette vidéo ne peut pas être envoyée à partir de cet appareil.",
+ "Notifications are off for Oh Snapp on this iPhone. Allow them in Settings → Oh Snapp → Notifications, then tap Turn on here.": "Les notifications d'Oh Snapp sont désactivées sur cet iPhone. Autorisez-les dans Réglages → Oh Snapp → Notifications, puis touchez Activer ici.",
+ "Notifications in the iPhone app arrive with the App Store version. Choose Email for now.": "Les notifications dans l'application iPhone arrivent avec la version de l'App Store. Choisissez Courriel pour l'instant.",
+ "That photo could not be opened.": "Cette photo n'a pas pu être ouverte.",
+ "Take a photo": "Prendre une photo",
+ "Choose a photo": "Choisir une photo",
+ "None recorded yet.": "Aucune pour l'instant.",
+ "The camera could not open": "L'appareil photo n'a pas pu s'ouvrir"
 }

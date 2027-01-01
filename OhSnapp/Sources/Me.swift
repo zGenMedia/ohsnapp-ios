@@ -62,6 +62,8 @@ struct MeScreen: View {
                             setting(["is_private": .bool(!p.priv)], !p.priv ? "Your profile is now private" : "Your profile is now public")
                         }
                     }
+                    AlertsCard()
+                    VipCard()
                     CardBox {
                         Text(L("Chemistry quiz")).font(Fonts.title()).foregroundColor(Brand.text)
                         Muted(quiz.mine != nil ? "Done. You see a chemistry score on profiles. Retake it any time."
@@ -82,6 +84,8 @@ struct MeScreen: View {
                     StatsCard()
                     GiftsCard()
                     PassportCard()
+                    VerifyCard()
+                    SecurityCard()
                     CardBox {
                         Text(L("Invite your people")).font(Fonts.title()).foregroundColor(Brand.text)
                         Muted("Share your personal link or QR code. More members means more people to meet.")
@@ -89,10 +93,9 @@ struct MeScreen: View {
                     }
                     SoftButton("Privacy centre", full: true) { state.go(.privacy) }
                     SoftButton("Safety tips", full: true) { openLink(Config.siteURL + "#safety") }
-                    SoftButton("Photo check for a Verified badge (on the website)", full: true) { openLink(Config.siteURL + "#me") }
                     if p.admin { SoftButton("Admin (on the website)", full: true) { openLink(Config.siteURL + "#admin") } }
-                    Button { fr.set(fr.on ? "en" : "fr") } label: {
-                        Label { Text(verbatim: fr.otherName) } icon: { Image(systemName: "globe") }
+                    LangMenu {
+                        Label { Text(verbatim: fr.name) } icon: { Image(systemName: "globe") }
                             .font(Fonts.bold()).foregroundColor(Brand.text)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(RoundedRectangle(cornerRadius: 24).fill(Brand.card2))

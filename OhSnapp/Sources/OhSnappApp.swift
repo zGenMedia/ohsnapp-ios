@@ -1,7 +1,9 @@
 import SwiftUI
+import GoogleSignIn
 import Supabase
 import UIKit
 import MetricKit
+import UserNotifications
 import GoogleMobileAds
 
 final class AppDelegate: NSObject, UIApplicationDelegate, MXMetricManagerSubscriber {
@@ -14,7 +16,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, MXMetricManagerSubscri
         MobileAds.shared.start { _ in }
         // Crash reports from the last run (Apple's own diagnostics): sent to the same error log as the website. No member data.
         MXMetricManager.shared.add(self)
+        // Alerts: taps on notifications open the right chat.
+        UNUserNotificationCenter.current().delegate = PushDelegate.shared
         return true
+    }
+    // Alerts: Apple gives this phone's notification address (or refuses, e.g. before the App Store version).
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in Push.shared.got(hex) }
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Api.logError("\(error)", "notifications not available")
+        Task { @MainActor in Push.shared.got(nil) }
     }
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         for p in payloads {
@@ -40,7 +53,7 @@ struct OhSnappApp: App {
                 .id(fr.lang) // a language switch redraws every screen, like the Android app
                 .environmentObject(state)
                 .preferredColorScheme(.dark)
-                .onOpenURL { url in rememberInvite(url) }
+                .onOpenURL { url in if !GIDSignIn.sharedInstance.handle(url) { rememberInvite(url) } }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { a in if let u = a.webpageURL { rememberInvite(u) } }
         }
         .onChange(of: phase) { p in
@@ -118,6 +131,7 @@ struct RootView: View {
             case .welcome: WelcomeScreen()
             case .onboarding: ProfileForm(isNew: true)
             case .main: MainScreen()
+            case .setPassword: SetPasswordScreen().readable()
             }
         }
         .background(Brand.bg.ignoresSafeArea())
@@ -135,6 +149,8 @@ struct RootView: View {
         case .quiz: QuizScreen().readable()
         case .quick: QuickScreen().readable()
         case .code: CodeScreen().readable()
+        case .vipAccess: VipAccessScreen().readable()
+        case .myLikes: MyLikesScreen().readable()
         }
     }
 }
@@ -184,8 +200,7 @@ struct WelcomeScreen: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
             // Language switch, like the website's top bar.
-            Button(fr.otherName) { fr.set(fr.on ? "en" : "fr") }
-                .font(Fonts.bold()).foregroundColor(.white).padding(14)
+            LangMenu { Text(verbatim: "🌐 " + fr.name).font(Fonts.bold()).foregroundColor(.white).padding(14) }
         }
     }
 }
@@ -261,6 +276,7 @@ struct AuthScreen: View {
         if let e = err { Spacer().frame(height: 8); Text(L(e)).font(Fonts.body()).foregroundColor(Brand.error) }
         Spacer().frame(height: 16)
         BigButton(busy ? "One moment…" : join ? "Create account" : "Sign in", enabled: !busy) { submit() }
+        GoogleButton(join: join, adult: adult, cap: cap, err: $err, tried: $tried)
         Spacer().frame(height: 10)
         if join {
             LinkButton("Already a member? Sign in") { state.path = [.auth(join: false)] }
@@ -334,6 +350,7 @@ struct ForgotScreen: View {
 struct MainScreen: View {
     @EnvironmentObject var state: AppState
     @ObservedObject var inbox = Inbox.shared
+    @ObservedObject var vip = Vip.shared
     var body: some View {
         TabView(selection: Binding(get: { state.tab }, set: { t in
             if t == .discover && state.tab != .discover { Deck.shared.reset() }
@@ -345,7 +362,7 @@ struct MainScreen: View {
                     .background(Brand.bg.ignoresSafeArea())
                     .safeAreaInset(edge: .bottom, spacing: 0) { AdBanner() }
                     .tabItem { Label(L(t.label), systemImage: t.icon) }
-                    .badge(t == .matches ? inbox.unread : 0)
+                    .badge(t == .matches ? inbox.unread + vip.unseen : 0)
                     .tag(t)
             }
         }
@@ -362,6 +379,7 @@ struct MainScreen: View {
     @ViewBuilder func tabContent(_ t: MainTab) -> some View {
         switch t {
         case .discover: DiscoverScreen()
+        case .nearby: NearbyScreen()
         case .matches: MatchesScreen()
         case .lounge: LoungeScreen()
         case .me: MeScreen()

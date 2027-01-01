@@ -12,33 +12,100 @@ final class Fr: ObservableObject {
     @Published private(set) var lang: String
     private var map: [String: String] = [:]
     private var compiled: [(NSRegularExpression, ([String]) -> String)] = []
+    private var dataPats: [(NSRegularExpression, String)] = []
+    private var agoMap: [String: String] = [:]
+    private var loaded = ""
 
-    var on: Bool { lang == "fr" }
-    /// The other language's name, written in that language (the switch button).
-    var otherName: String { on ? "English" : "Français" }
-    var locale: Locale { Locale(identifier: on ? "fr_CA" : "en_CA") }
+    /// The app's languages (code, name in that language), same list and order as the website's (app/i18n.js).
+    static let langs: [(String, String)] = [("en", "English"), ("fr", "Français"), ("es", "Español"), ("pt", "Português"), ("de", "Deutsch"), ("it", "Italiano")]
+    /// Any language but English (every text slot is looked up).
+    var on: Bool { lang != "en" }
+    /// French has its own hand-written patterns below; the other languages get theirs from <lang>.json (android/tools/mklangs.js).
+    var isFr: Bool { lang == "fr" }
+    /// The chosen language's name, written in that language (the language button).
+    var name: String { Fr.langs.first { $0.0 == lang }?.1 ?? "English" }
+    var locale: Locale {
+        switch lang {
+        case "fr": return Locale(identifier: "fr_CA")
+        case "es": return Locale(identifier: "es")
+        case "pt": return Locale(identifier: "pt_BR")
+        case "de": return Locale(identifier: "de_DE")
+        case "it": return Locale(identifier: "it_IT")
+        default: return Locale(identifier: "en_CA")
+        }
+    }
 
     private init() {
-        let saved = UserDefaults.standard.string(forKey: "lang")
-        let phone = Locale.preferredLanguages.first?.hasPrefix("fr") == true
-        lang = saved ?? (phone ? "fr" : "en")
+        let saved = UserDefaults.standard.string(forKey: "lang").flatMap { s in Fr.langs.contains { $0.0 == s } ? s : nil }
+        let phone = String((Locale.preferredLanguages.first ?? "en").prefix(2))
+        lang = saved ?? (Fr.langs.contains { $0.0 == phone } ? phone : "en")
         if on { load() }
     }
 
+    private struct DataFile: Decodable { let t: [String: String]; let p: [[String]]; let ago: [String: String] }
+
     private func load() {
-        if !map.isEmpty { return }
-        if let url = Bundle.main.url(forResource: "fr", withExtension: "json"), let d = try? Data(contentsOf: url),
-           let m = try? JSONDecoder().decode([String: String].self, from: d) { map = m }
-        compiled = Fr.patterns.compactMap { p in
-            (try? NSRegularExpression(pattern: "^(?:" + p.0 + ")$", options: [])).map { ($0, p.1) }
+        if loaded == lang { return }
+        loaded = lang; map = [:]; compiled = []; dataPats = []; agoMap = [:]
+        guard let url = Bundle.main.url(forResource: lang, withExtension: "json"), let d = try? Data(contentsOf: url) else { return }
+        if isFr {
+            if let m = try? JSONDecoder().decode([String: String].self, from: d) { map = m }
+            compiled = Fr.patterns.compactMap { p in
+                (try? NSRegularExpression(pattern: "^(?:" + p.0 + ")$", options: [])).map { ($0, p.1) }
+            }
+        } else if let f = try? JSONDecoder().decode(DataFile.self, from: d) {
+            // {"t": texts, "p": [[regex, template]...] in the same order as the French patterns, "ago": {...}}
+            map = f.t; agoMap = f.ago
+            dataPats = f.p.compactMap { a in
+                guard a.count == 2, let re = try? NSRegularExpression(pattern: "^(?:" + a[0] + ")$", options: []) else { return nil }
+                return (re, a[1])
+            }
         }
     }
 
     /// Switch language; every screen redraws.
     func set(_ l: String) {
         UserDefaults.standard.set(l, forKey: "lang")
-        if l == "fr" { load() }
         lang = l
+        if on { load() }
+        objectWillChange.send()
+    }
+
+    // Template of the other languages (same as tests/app-langs.js and Fr.kt): $1 = group 1, [[...]] = translate it,
+    // [[^...]] / [[+...]] = capitalise to look up (^ gives it back in lower case), {1|one|other} = plural, {1=value:a|b} = choice, ~1 = time ago.
+    private static let tpl = try! NSRegularExpression(pattern: #"\[\[([\^+]?)(.*?)\]\]|\{(\d)=([^:}]*):([^|}]*)\|([^}]*)\}|\{(\d)\|([^|}]*)\|([^}]*)\}|~(\d)|\$(\d)"#)
+    private func fill(_ s: String, _ g: [String]) -> String {
+        let ns = s as NSString
+        var out = "", last = 0
+        func grp(_ m: NSTextCheckingResult, _ i: Int) -> String? { let r = m.range(at: i); return r.location == NSNotFound ? nil : ns.substring(with: r) }
+        func val(_ n: String) -> String { let i = (Int(n) ?? 0) - 1; return i >= 0 && i < g.count ? g[i] : "" }
+        for m in Fr.tpl.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            last = m.range.location + m.range.length
+            if let inner = grp(m, 2), ns.substring(with: m.range).hasPrefix("[[") {
+                let x = fill(inner, g), mode = grp(m, 1) ?? ""
+                if mode.isEmpty { out += t(x) } else { let y = t(x.capFirst); out += mode == "^" ? y.lowercased() : y }
+            } else if let n = grp(m, 3) {
+                out += fill(val(n) == (grp(m, 4) ?? "") ? (grp(m, 5) ?? "") : (grp(m, 6) ?? ""), g)
+            } else if let n = grp(m, 7) {
+                out += fill(val(n).trimmingCharacters(in: .whitespaces) == "1" ? (grp(m, 8) ?? "") : (grp(m, 9) ?? ""), g)
+            } else if let n = grp(m, 10) {
+                out += agoL(val(n))
+            } else if let n = grp(m, 11) {
+                out += val(n)
+            }
+        }
+        return out + ns.substring(from: last)
+    }
+    private func agoL(_ a: String) -> String {
+        if a == "now" || a.isEmpty { return agoMap["now"] ?? a }
+        let n = String(a.dropLast())
+        switch a.last {
+        case "m": return agoMap["m"]?.replacingOccurrences(of: "{n}", with: n) ?? a
+        case "h": return agoMap["h"]?.replacingOccurrences(of: "{n}", with: n) ?? a
+        case "d": return (n == "1" ? agoMap["d1"] : agoMap["d"]?.replacingOccurrences(of: "{n}", with: n)) ?? a
+        default: return a
+        }
     }
 
     private static func norm(_ s: String) -> String {
@@ -60,6 +127,15 @@ final class Fr: ObservableObject {
                 g.append(r.location == NSNotFound ? "" : ns.substring(with: r))
             }
             return keepEdges(s, out(g))
+        }
+        for (re, tp) in dataPats {
+            guard let m = re.firstMatch(in: k, range: NSRange(location: 0, length: ns.length)) else { continue }
+            var g: [String] = []
+            for i in 1..<max(1, m.numberOfRanges) {
+                let r = m.range(at: i)
+                g.append(r.location == NSNotFound ? "" : ns.substring(with: r))
+            }
+            return keepEdges(s, fill(tp, g))
         }
         if k.contains(" · ") {
             let parts = k.components(separatedBy: " · ")
@@ -92,8 +168,16 @@ extension String { var capFirst: String { prefix(1).uppercased() + dropFirst() }
 extension Fr {
     /// Same patterns, in the same order, as the Android app's Fr.kt (first match wins).
     static let patterns: [(String, ([String]) -> String)] = [
+        // v52 VIP photos
+        (#"Up to (\d+) VIP photos\."#, { g in "Jusqu'à \(g[0]) photos VIP." }),
+        (#"(\d+) waiting"#, { g in "\(g[0]) en attente" }),
+        (#"VIP photos \((\d+)\)"#, { g in "Photos VIP (\(g[0]))" }),
+        (#"Open VIP photo (\d+)"#, { g in "Ouvrir la photo VIP \(g[0])" }),
+        (#"You have (\d+) VIP photos?\. (\d+) can see them\."#, { g in "Vous avez \(g[0]) photo\((Int(g[0]) ?? 0) > 1 ? "s" : "") VIP. \(g[1]) personne\((Int(g[1]) ?? 0) > 1 ? "s peuvent" : " peut") les voir." }),
+        (#"(\d+) people asked to see your VIP photos"#, { g in "\(g[0]) personnes ont demandé à voir vos photos VIP" }),
         (#"Welcome to Oh Snapp, (.+)!"#, { g in "Bienvenue sur Oh Snapp, \(g[0])!" }),
         (#"Welcome to Oh Snapp!"#, { g in "Bienvenue sur Oh Snapp!" }),
+        (#"You signed in with Google as (.*)\. Create an Oh Snapp password too, so you can also sign in with your email and password if you ever lose access to Google\."#, { g in "Vous êtes connecté avec Google en tant que \(g[0]). Créez aussi un mot de passe Oh Snapp : vous pourrez ainsi vous connecter avec votre courriel et votre mot de passe si vous perdez l'accès à Google." }),
         (#"We sent a confirmation link to (.+)\. Tap it, then come back here and sign in\."#, { g in "Nous avons envoyé un lien de confirmation à \(g[0]). Touchez-le, puis revenez ici pour vous connecter." }),
         (#"If (.+) has an account, a reset link is on its way\. Open it on this phone to choose a new password, then sign in here\."#, { g in "Si \(g[0]) a un compte, un lien de réinitialisation est en route. Ouvrez-le sur ce téléphone pour choisir un nouveau mot de passe, puis connectez-vous ici." }),
         (#"Saved (.+)\. Like them when your likes refill at (.+)\."#, { g in "\(g[0]) est gardé pour plus tard. Aimez cette personne quand vos mentions J'aime reviendront, à \(tt(g[1]))." }),
@@ -205,3 +289,20 @@ extension Fr {
         (#"Show older chats \((\d+)\)"#, { g in "Voir les conversations plus anciennes (\(g[0]))" }),
     ]
 }
+
+/// The language list that opens from a language button (Welcome, Me), like the website's 🌐 menu. Names stay in their own language.
+struct LangMenu<L: View>: View {
+    @ObservedObject private var fr = Fr.shared
+    @ViewBuilder let label: () -> L
+    var body: some View {
+        Menu {
+            ForEach(Fr.langs.indices, id: \.self) { i in
+                let l = Fr.langs[i]
+                Button { if l.0 != fr.lang { fr.set(l.0) } } label: {
+                    if l.0 == fr.lang { Label(l.1, systemImage: "checkmark") } else { Text(verbatim: l.1) }
+                }
+            }
+        } label: { label() }
+    }
+}
+

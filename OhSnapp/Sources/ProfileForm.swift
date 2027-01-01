@@ -62,11 +62,17 @@ struct ProfileForm: View {
     @State private var ageMax = "45"
     @State private var intent: String? = "dating"
     @State private var photos: [String] = []
+    @State private var vipTick = 0
     @State private var uploading = false
     @State private var pick: [PhotosPickerItem] = []
+    // Main photo (v47, same as the website): framed around the face; with no face found we ask for one.
+    @State private var noFace: Set<String> = []
+    @State private var coverOk: Set<String> = []
+    @State private var pendingNoFace: Data? = nil
     @State private var bio = ""
     @State private var promptQ = Lists.prompts.first ?? ""
     @State private var promptA = ""
+    @State private var ideas = ["", "", ""]
     @State private var listenText = ""
     @State private var listenUrl = ""
     @State private var occupation = ""
@@ -79,7 +85,9 @@ struct ProfileForm: View {
     @State private var drinking: String?
     @State private var smoking: String?
     @State private var heard: String?
-    @State private var nearCity: String?
+    @State private var nearCity: City?
+    @State private var nearOn = false
+    @State private var placesReady = Places.shared.cached != nil
     @State private var maxKm: Int?
     @State private var showDist = false
     @State private var isPrivate = false
@@ -167,7 +175,15 @@ struct ProfileForm: View {
         if home {
             PickField(label: country == "United States" ? "State" : "Province or territory", options: regions.items, value: province, error: err("province")) { province = $0 }
         }
-        Field(label: "City or town", text: $city, error: err("city"), maxLen: 60, contentType: .addressCity)
+        Field(label: "City or town", text: $city, hint: home ? "Start typing, e.g. Scarborough" : nil, error: err("city"), maxLen: 60, contentType: .addressCity)
+        // Suggestions as you type, from the province or state picked (website: cityBox); tapping one fills an empty province.
+        let citySug = (home && placesReady && !city.trimmingCharacters(in: .whitespaces).isEmpty)
+            ? Places.shared.find(city, regions: regionsOf(country, province), max: 6).filter { $0.name != city || $0.region != province } : []
+        if !citySug.isEmpty {
+            FlowLayout(spacing: 8) {
+                ForEach(citySug, id: \.self) { c in Chip(cityLabel(c), verbatim: true) { city = c.name; if province == nil { province = c.region } } }
+            }
+        }
         VStack(alignment: .leading, spacing: 6) {
             FieldLabel("Birthday")
             if birth.isEmpty {
@@ -210,13 +226,29 @@ struct ProfileForm: View {
 
     @ViewBuilder private var photosPart: some View {
         SectionTitle("Photos")
-        Muted("Add 1 to 4 clear photos of you. Your first photo is your main one, and it should show your face.")
+        Muted("Add 1 to 4 clear photos of you. Your first photo is your main one: it must show your face, and we frame it around you.")
         HStack(spacing: 10) {
             ForEach(0..<4, id: \.self) { i in photoSlot(i) }
         }
         if let e = err("photos") { Text(L(e)).font(Fonts.body()).foregroundColor(Brand.error) }
         if photos.count > 1 {
-            LinkButton("Make the last photo my main one") { let last = photos.removeLast(); photos.insert(last, at: 0) }
+            Muted("To change the order, hold a photo and drag it. The first one is your main photo.")
+            LinkButton("Make the last photo my main one") { let last = photos.removeLast(); photos.insert(last, at: 0); recheckCover() }
+        }
+        if !isNew { VipEditSection(photos: $photos, reloadKey: vipTick) }
+        if pendingNoFace != nil || (!photos.isEmpty && noFace.contains(photos[0])) {
+            CardBox {
+                Text(L("Please add a photo of your face")).font(Fonts.bold()).foregroundColor(Brand.text)
+                Muted(pendingNoFace != nil
+                      ? "We could not find a face in that photo. Your main photo is the first thing people see, so it needs to show your face: looking at the camera, in good light, no sunglasses. We frame it around you for you."
+                      : "We could not find a face in your main photo. Your main photo is the first thing people see, so it needs to show your face: looking at the camera, in good light, no sunglasses. We frame it around you for you.")
+                PhotosPicker(selection: $pick, maxSelectionCount: 1, matching: .images) {
+                    Text(L("Choose a photo of my face")).font(Fonts.bold()).foregroundColor(.white).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 54).padding(.horizontal, 12)
+                        .background(Capsule().fill(uploading || photos.count >= 4 ? Brand.line : Brand.pinkFill))
+                }
+                .disabled(uploading || photos.count >= 4)
+            }
         }
     }
 
@@ -226,11 +258,11 @@ struct ProfileForm: View {
         ZStack {
             frame.fill(Brand.card)
             if let url {
-                RemoteImage(url: url).clipShape(frame).accessibilityLabel(L("Photo \(i + 1)"))
+                RemoteImage(url: url).clipShape(frame).contentShape(frame).draggable("ohsnapp-photo:\(i)").accessibilityLabel(L("Photo \(i + 1)"))
                 VStack {
                     HStack {
                         Spacer()
-                        Button { photos.remove(at: i) } label: {
+                        Button { pendingNoFace = nil; photos.remove(at: i); if i == 0 { recheckCover() } } label: {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundColor(.white)
                                 .frame(width: 30, height: 30).background(SwiftUI.Circle().fill(Brand.bg.opacity(0.8)))
                                 .frame(width: 44, height: 44)
@@ -238,6 +270,7 @@ struct ProfileForm: View {
                         .accessibilityLabel(L("Remove photo \(i + 1)"))
                     }
                     Spacer()
+                    if i > 0 && !isNew { VipPhotoButton(url: url, photos: $photos, onMoved: { vipTick += 1 }).padding(.bottom, 6) }
                     if i == 0 {
                         HStack {
                             Text(L("Main")).font(Fonts.smallBold(12)).foregroundColor(.white).padding(.horizontal, 6).padding(.vertical, 2).background(Brand.pinkFill)
@@ -261,6 +294,18 @@ struct ProfileForm: View {
         .frame(maxWidth: .infinity)
         .clipShape(frame)
         .overlay(frame.stroke(err("photos") != nil ? Brand.error : Brand.line, lineWidth: 1))
+        .dropDestination(for: String.self) { items, _ in
+            guard let s = items.first, s.hasPrefix("ohsnapp-photo:"), let from = Int(s.dropFirst(14)) else { return false }
+            movePhoto(from, to: min(i, photos.count - 1)); return true
+        }
+    }
+
+    /// Rearranging, same as the website: hold a photo, drag it to its new place. A new first photo is checked for a face.
+    private func movePhoto(_ from: Int, to: Int) {
+        guard from != to, photos.indices.contains(from), photos.indices.contains(to) else { return }
+        let main = photos[0]
+        photos.insert(photos.remove(at: from), at: to)
+        if photos[0] != main { pendingNoFace = nil; recheckCover() }
     }
 
     @ViewBuilder private var aboutPart: some View {
@@ -268,6 +313,14 @@ struct ProfileForm: View {
         Field(label: "Bio", text: $bio, hint: "A few lines about you", maxLen: 500, multiline: true, minLines: 3)
         PickField(label: "Pick a prompt", options: Lists.prompts.map { ($0, $0) }, value: promptQ) { promptQ = $0 ?? (Lists.prompts.first ?? "") }
         Field(label: "Your answer", text: $promptA, maxLen: 200)
+        SectionTitle("Date ideas (optional)")
+        Muted("Up to three first dates you would enjoy. People can tap one to suggest it. Pick from the list or write your own.")
+        ForEach(0..<3, id: \.self) { k in Field(label: ["Date idea 1", "Date idea 2", "Date idea 3"][k], text: $ideas[k], hint: k == 0 ? "e.g. Coffee and a walk" : nil, maxLen: 60) }
+        FlowLayout(spacing: 8) {
+            ForEach(DATE_IDEAS.filter { s in !ideas.contains { $0.caseInsensitiveCompare(L(s)) == .orderedSame } }.prefix(8), id: \.self) { s in
+                Chip(s) { if let k = ideas.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) { ideas[k] = L(s) } }
+            }
+        }
         SectionTitle("Listening now (optional)")
         Field(label: "Song, artist or playlist", text: $listenText, hint: "For example: SZA, Saturn", maxLen: 120)
         Field(label: "Link (optional)", text: $listenUrl, hint: "A Spotify, Apple Music, YouTube, SoundCloud, Bandcamp, Tidal, Deezer or Amazon Music link",
@@ -278,7 +331,10 @@ struct ProfileForm: View {
         PickField(label: "Education", options: Lists.education.items, value: education) { education = $0 }
         Field(label: "Height in cm", text: digits($height), hint: heightHint, error: err("height"), keyboard: .numberPad, maxLen: 3)
         FieldLabel("Languages I speak")
-        ChoiceChips(options: Lists.langs, selected: Set(langs), error: err("langs")) { toggle(&langs, $0) }
+        ChoiceChips(options: Pairs(items: Lists.langs.items + Lists.langsMore.items.filter { langs.contains($0.0) }), selected: Set(langs), error: err("langs")) { toggle(&langs, $0) }
+        // The wider list: a chosen language becomes a ticked chip above and leaves this list.
+        PickField(label: "Add another language", options: Lists.langsMore.items.filter { !langs.contains($0.0) }.sorted { L($0.1).localizedCompare(L($1.1)) == .orderedAscending }, value: nil) { k in
+            if let k, !langs.contains(k) { langs.append(k) } }
         FieldLabel("Interests (pick up to 10)")
         ChoiceChips(options: Lists.interests, selected: Set(interests), error: err("interests")) { toggle(&interests, $0) }
         PickField(label: "Kids", options: Lists.hasKids.items, value: hasKids) { hasKids = $0 }
@@ -292,9 +348,13 @@ struct ProfileForm: View {
     @ViewBuilder private var privacyPart: some View {
         SectionTitle("Distance (optional)")
         Muted("Off unless you turn it on. When it is on, we keep only the position of the city you pick, to sort people by distance.")
-        PickField(label: "Nearest city", options: [("", L("Off: use my city only"))] + ALL_CITIES.map { ("\($0.name)|\($0.region)", cityLabel($0)) },
-                  value: nearCity ?? "", emptyText: "Off: use my city only", verbatimOptions: true) { v in nearCity = (v ?? "").isEmpty ? nil : v }
-        if nearCity != nil {
+        Chip("Off: use my city only", selected: !nearOn) { nearOn = false }
+        Chip("Pick the nearest city", selected: nearOn) {
+            nearOn = true
+            if nearCity == nil { nearCity = Places.shared.find(city, regions: regionsOf(country, province), max: 1).first.flatMap { fold($0.name) == fold(city) ? $0 : nil } }
+        }
+        if nearOn { PlaceSearch(label: "Nearest city", picked: nearCity) { nearCity = $0 } }
+        if nearOn && nearCity != nil {
             PickField(label: "Show people", options: Lists.km.map { ($0.0.map { "\($0)" } ?? "", $0.1) }, value: maxKm.map { "\($0)" } ?? "") { maxKm = $0.flatMap { Int($0) } }
             CheckRow($showDist) { Para("Show others roughly how far away I am (rounded to 5 km)") }
         }
@@ -342,6 +402,7 @@ struct ProfileForm: View {
     private func err(_ key: String) -> String? { shown.first { $0.key == key }?.msg }
 
     private func load() {
+        Places.shared.load { placesReady = true }
         guard !loaded else { return }
         loaded = true
         let p = state.me ?? MyProfile()
@@ -364,6 +425,7 @@ struct ProfileForm: View {
         bio = p.bio ?? ""
         promptQ = p.promptQ ?? (Lists.prompts.first ?? "")
         promptA = p.promptA ?? ""
+        ideas = (0..<3).map { k in (p.dateIdeas ?? []).count > k ? p.dateIdeas![k] : "" }
         listenText = p.listeningText ?? ""
         listenUrl = p.listeningUrl ?? ""
         occupation = p.occupation ?? ""
@@ -372,7 +434,7 @@ struct ProfileForm: View {
         langs = p.languages ?? []
         interests = p.interests ?? []
         hasKids = p.hasKids; wantsKids = p.wantsKids; drinking = p.drinking; smoking = p.smoking; heard = p.heardFrom
-        if p.locOn, let c = ALL_CITIES.first(where: { $0.lat == p.lat && $0.lng == p.lng }) { nearCity = "\(c.name)|\(c.region)" }
+        if p.locOn, let c = Places.shared.at(p.lat, p.lng) ?? ALL_CITIES.first(where: { $0.lat == p.lat && $0.lng == p.lng }) { nearCity = c; nearOn = true }
         maxKm = p.maxKm
         showDist = p.showDistance ?? false
         isPrivate = p.priv
@@ -387,15 +449,33 @@ struct ProfileForm: View {
         guard !items.isEmpty else { return }
         pick = []
         uploading = true
+        pendingNoFace = nil
         Task {
             for item in items where photos.count < 4 {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else { continue }
                     let jpg = try shrinkPhoto(data)
-                    photos.append(try await Api.uploadPhoto(jpg))
+                    let cover = photos.isEmpty || noFace.contains(photos[0])
+                    let r = cover ? await prepCover(jpg) : CoverResult(face: nil, jpeg: jpg)
+                    if cover && r.face == false && photos.isEmpty { pendingNoFace = jpg; continue }
+                    let u = try await Api.uploadPhoto(r.jpeg ?? jpg)
+                    if cover && r.face != false && !photos.isEmpty { photos.insert(u, at: 0) } else { photos.append(u) }
+                    if cover && r.face == true { coverOk.insert(u); state.toast("Main photo framed around your face") }
                 } catch { state.fail(error, "Photo not added") }
             }
             uploading = false
+        }
+    }
+
+    /// The main photo changed to one that was never checked (first removed, or another made the main one).
+    private func recheckCover() {
+        guard let u = photos.first, !coverOk.contains(u), !noFace.contains(u) else { return }
+        coverOk.insert(u)
+        Task {
+            guard let r = await prepCoverUrl(u) else { return }
+            guard photos.first == u else { coverOk.remove(u); return } // moved away meanwhile: check it if it comes back
+            if r.face == false { noFace.insert(u) }
+            else if r.face == true, let j = r.jpeg, let nu = try? await Api.uploadPhoto(j), photos.first == u { photos[0] = nu; coverOk.insert(nu) }
         }
     }
 
@@ -413,6 +493,7 @@ struct ProfileForm: View {
         if showMe.isEmpty { out.append(Problem(step: 2, key: "showMe", msg: "Choose at least one")) }
         if let a = Int(ageMin), let b = Int(ageMax), a >= 18, b <= 99, a <= b {} else { out.append(Problem(step: 2, key: "ages", msg: "Check your age range (18 to 99)")) }
         if photos.isEmpty { out.append(Problem(step: 3, key: "photos", msg: "Add at least one photo")) }
+        else if noFace.contains(photos[0]) { out.append(Problem(step: 3, key: "photos", msg: "Your main photo needs to show your face")) }
         let u = listenUrl.trimmingCharacters(in: .whitespaces)
         if !u.isEmpty && !isMusicURL(u) { out.append(Problem(step: 4, key: "listenUrl", msg: "Paste a link from Spotify, Apple Music, YouTube, SoundCloud, Bandcamp, Tidal, Deezer or Amazon Music, or leave it empty")) }
         if !height.isEmpty, (Int(height).map { !(120...230).contains($0) } ?? true) { out.append(Problem(step: 4, key: "height", msg: "Enter a height between 120 and 230 cm, or leave it empty")) }
@@ -431,7 +512,7 @@ struct ProfileForm: View {
             shown = found.filter { $0.step == first.step }
             return
         }
-        let c = nearCity.flatMap { k in ALL_CITIES.first { "\($0.name)|\($0.region)" == k } }
+        let c = nearOn ? nearCity : nil
         // Built one field at a time (a single big literal is slow for the compiler to check).
         var row: Row = [:]
         row["display_name"] = .string(name.trimmingCharacters(in: .whitespaces))
@@ -452,6 +533,9 @@ struct ProfileForm: View {
         row["bio"] = opt(bio)
         row["prompt_q"] = .string(promptQ)
         row["prompt_a"] = opt(promptA)
+        var seen = Set<String>()
+        row["date_ideas"] = .list(ideas.map { String($0.replacingOccurrences(of: "<", with: "").replacingOccurrences(of: ">", with: "").trimmingCharacters(in: .whitespaces).prefix(60)) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted })
         row["photos"] = .list(photos)
         row["consent_sensitive_at"] = consent ? AnyJSON.string(p0.consentSensitiveAt ?? nowIso()) : AnyJSON.null
         row["news_opt_in_at"] = news ? AnyJSON.string(p0.newsOptInAt ?? nowIso()) : AnyJSON.null

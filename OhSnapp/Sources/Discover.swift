@@ -36,7 +36,7 @@ struct DiscoverScreen: View {
 
     @ViewBuilder func content(_ me: MyProfile) -> some View {
         let away = travelActive(me)
-        let open = (!state.prelaunch || me.demo) && waiting == nil
+        let open = (!state.discoverWaits || me.demo) && waiting == nil
         let f = Extras.load()
         VStack(alignment: .leading, spacing: 0) {
             Title("Discover").padding(.top, 10).padding(.horizontal, 16)
@@ -65,9 +65,13 @@ struct DiscoverScreen: View {
                 if let note = me.photoNotice, !note.isEmpty {
                     CardBox { Text(L("A note from our moderators")).font(Fonts.title()).foregroundColor(Brand.text); Para(note, verbatim: true, color: Brand.muted) }
                 }
-                if open && !likes.isEmpty { LikesBar(likes: likes) }
-                if open && !picks.isEmpty && deck.idx == 0 { PicksStrip(picks: picks) }
-                deckArea(me)
+                if open, let list = deck.list, deck.idx < list.count {
+                    cardArea(list, deck.idx)
+                } else {
+                    if open && !likes.isEmpty { LikesBar(likes: likes) }
+                    if open && !picks.isEmpty && deck.idx == 0 { PicksStrip(picks: picks) }
+                    deckArea(me)
+                }
             }
             .padding(.horizontal, 16)
         }
@@ -79,42 +83,58 @@ struct DiscoverScreen: View {
         .moreMenu($more) { [p = more] in if deck.list?.indices.contains(deck.idx) == true, deck.list?[deck.idx].id == p?.id { deck.idx += 1 } }
     }
 
+    /// The card and its buttons always fill the screen at full length, like the website. The likes bar and today's
+    /// picks sit below them (v55), so they can never squash the photo into a thin strip.
+    @ViewBuilder func cardArea(_ list: [PublicProfile], _ idx: Int) -> some View {
+        let p = list[idx]
+        let limited = likesState.status.map { !$0.isUnlimited } ?? false
+        GeometryReader { g in
+            let below: CGFloat = 92 + (limited ? 34 : 0)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if p.secondLook == true {
+                        Text(L("Second look: you've seen everyone new, so here are people you passed on or saved.")).font(Fonts.body()).foregroundColor(Brand.pink)
+                    }
+                    SwipeCard(p: p, onSwipe: { act(p, $0) }, onOpen: { state.go(.profile(p, matchId: nil)) }, onMore: { more = p })
+                        .id(p.id)
+                        .frame(height: max(360, g.size.height - below))
+                    HStack {
+                        Spacer()
+                        RoundAction(icon: "arrow.uturn.backward", label: "Bring back the last person you passed", small: true, enabled: deck.lastPassed != nil) { undo(list, idx) }
+                        Spacer()
+                        RoundAction(icon: "xmark", label: "Pass on \(p.displayName)") { act(p, "pass") }
+                        Spacer()
+                        RoundAction(icon: "bookmark.fill", label: "Save \(p.displayName) for later", small: true) { act(p, "save") }
+                        Spacer()
+                        RoundAction(icon: "heart.fill", label: "Like \(p.displayName)", primary: true) { act(p, "like") }
+                        Spacer()
+                    }
+                    .padding(.vertical, 10)
+                    if let s = likesState.status, !s.isUnlimited {
+                        let left = s.left ?? 0
+                        Text(left > 0 ? L("\(left) \(left == 1 ? "like" : "likes") left today") : L("Out of likes until \(likesState.refill()). Keep swiping: right saves them for later."))
+                            .font(Fonts.body()).foregroundColor(left > 0 ? Brand.text : Brand.pink).multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity).padding(.bottom, 8)
+                    }
+                    // v55 (like the website): the likes bar and today's picks come after the card, so the person is the first thing you see.
+                    if !likes.isEmpty { LikesBar(likes: likes) }
+                    if !picks.isEmpty && idx == 0 { PicksStrip(picks: picks) }
+                }
+            }
+        }
+    }
+
     @ViewBuilder func deckArea(_ me: MyProfile) -> some View {
         let d = deck.list
         let idx = deck.idx
         if d == nil {
             SkeletonCard().padding(.bottom, 16)
-        } else if state.prelaunch && !me.demo {
+        } else if state.discoverWaits && !me.demo {
             FoundingCard()
         } else if let w = waiting {
             WaitingCard(country: me.homeCountry, cs: w)
         } else if let list = d, idx >= list.count {
             caughtUp
-        } else if let list = d {
-            let p = list[idx]
-            if p.secondLook == true {
-                Text(L("Second look: you've seen everyone new, so here are people you passed on or saved.")).font(Fonts.body()).foregroundColor(Brand.pink)
-            }
-            SwipeCard(p: p, onSwipe: { act(p, $0) }, onOpen: { state.go(.profile(p, matchId: nil)) }, onMore: { more = p })
-                .id(p.id)
-            HStack {
-                Spacer()
-                RoundAction(icon: "arrow.uturn.backward", label: "Bring back the last person you passed", small: true, enabled: deck.lastPassed != nil) { undo(list, idx) }
-                Spacer()
-                RoundAction(icon: "xmark", label: "Pass on \(p.displayName)") { act(p, "pass") }
-                Spacer()
-                RoundAction(icon: "bookmark.fill", label: "Save \(p.displayName) for later", small: true) { act(p, "save") }
-                Spacer()
-                RoundAction(icon: "heart.fill", label: "Like \(p.displayName)", primary: true) { act(p, "like") }
-                Spacer()
-            }
-            .padding(.vertical, 10)
-            if let s = likesState.status, !s.isUnlimited {
-                let left = s.left ?? 0
-                Text(left > 0 ? L("\(left) \(left == 1 ? "like" : "likes") left today") : L("Out of likes until \(likesState.refill()). Keep swiping: right saves them for later."))
-                    .font(Fonts.body()).foregroundColor(left > 0 ? Brand.text : Brand.pink).multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity).padding(.bottom, 8)
-            }
         }
     }
 
@@ -155,7 +175,7 @@ struct DiscoverScreen: View {
         if deck.list != nil { return }
         deck.idx = 0
         if let s = try? await Api.siteStatus() { state.site = s }
-        if state.prelaunch && !me.demo { deck.list = []; return }
+        if state.discoverWaits && !me.demo { deck.list = []; return }
         let c = me.homeCountry
         if !Lists.homeCountries.contains(c) {
             let cs = try? await Api.countryStatus(c)

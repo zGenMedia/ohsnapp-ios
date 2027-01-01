@@ -163,11 +163,11 @@ struct GiftsCard: View {
                     Text(L("Your gift credits:") + " \(x.balance)").font(Fonts.title(20)).foregroundColor(Brand.text)
                     Muted("Send a rose, a coffee or a crown to your matches from the chat. Gifts are free: you earn credits by using Oh Snapp. They can never be bought, sold or turned into money.")
                     FieldLabel("Ways to earn gift credits")
-                    way(x.earned?.welcome == true, "Finish your profile with a photo", "3")
+                    way(x.earned?.welcome == true, "Finish your profile with a photo", "3") { state.go(.editProfile) }
                     way(x.gotToday == true, x.gotToday == true ? "Visit Oh Snapp each day (today's credit is in)" : "Visit Oh Snapp each day", "\(x.daily ?? 1)")
-                    way(x.earned?.verified == true, "Get verified", "5")
-                    way(x.earned?.quiz == true, "Take the chemistry quiz", "2")
-                    way((x.earned?.invites ?? 0) >= 10, "Invite friends who join, up to 10 friends", "2")
+                    way(x.earned?.verified == true, "Get verified", "5") { openLink(Config.siteURL + "#me") }
+                    way(x.earned?.quiz == true, "Take the chemistry quiz", "2") { state.go(.quiz) }
+                    way((x.earned?.invites ?? 0) >= 10, "Invite friends who join, up to 10 friends", "2") { state.go(.invite) }
                     Text(L("Daily credits pause once you have {} credits.").replacingOccurrences(of: "{}", with: "\(x.cap ?? 30)")).font(Fonts.small()).foregroundColor(Brand.muted)
                     if let n = x.earned?.invites, n > 0 { Text(L("Friends counted so far: {}").replacingOccurrences(of: "{}", with: "\(n)")).font(Fonts.small()).foregroundColor(Brand.muted) }
                     FieldLabel("Gifts you received")
@@ -189,10 +189,19 @@ struct GiftsCard: View {
             do { w = try await Api.giftWallet() } catch { failed = true }
         }
     }
-    @ViewBuilder private func way(_ done: Bool, _ text: String, _ amount: String) -> some View {
+    /// Unfinished ways link straight to the task, like the website (Jay, Dec 22).
+    @ViewBuilder private func way(_ done: Bool, _ text: String, _ amount: String, go: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
             Text(done ? "✓" : "○").foregroundColor(done ? Brand.good : Brand.muted).frame(width: 22)
-            Text(L(text)).font(Fonts.body()).foregroundColor(done ? Brand.text : Brand.muted).frame(maxWidth: .infinity, alignment: .leading)
+            if !done, let go {
+                Button(action: go) {
+                    Text(L(text)).font(Fonts.body()).underline().foregroundColor(Brand.pink).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(.isLink)
+            } else {
+                Text(L(text)).font(Fonts.body()).foregroundColor(done ? Brand.text : Brand.muted).frame(maxWidth: .infinity, alignment: .leading)
+            }
             Text("+" + amount).font(Fonts.bold()).foregroundColor(Brand.pink)
         }
     }

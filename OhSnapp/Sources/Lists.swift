@@ -20,6 +20,7 @@ struct Pairs: Decodable {
         }
         items = out
     }
+    init(items: [(String, String)]) { self.items = items }
     subscript(_ k: String?) -> String? { guard let k else { return nil }; return items.first { $0.0 == k }?.1 }
     var keys: [String] { items.map(\.0) }
 }
@@ -35,13 +36,15 @@ struct ListsData: Decodable {
     let quiz: [QuizItem]
     let safetyWords: String
     let ethnicity: Pairs
+    /// The wider world list of spoken languages (v47, the site's LANGS_MORE).
+    let langsMore: Pairs
     /// English country name -> ISO code (for regions.json).
     let countryCode: [String: String]
 
     enum CodingKeys: String, CodingKey {
         case community, communityShort, look, genders, intents, reasons, provinces, usStates, prompts, homeCountries, otherCountries,
              cities, usCities, requestKinds, education, langs, interests, hasKids, wantsKids, drinking, smoking, heard, exitReasons, quiz, safetyWords,
-             ethnicity, countryCode
+             ethnicity, countryCode, langsMore
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -59,6 +62,7 @@ struct ListsData: Decodable {
         heard = try c.decode(Pairs.self, forKey: .heard); exitReasons = try c.decode(Pairs.self, forKey: .exitReasons)
         quiz = try c.decode([QuizItem].self, forKey: .quiz); safetyWords = try c.decode(String.self, forKey: .safetyWords)
         ethnicity = try c.decode(Pairs.self, forKey: .ethnicity); countryCode = try c.decode([String: String].self, forKey: .countryCode)
+        langsMore = (try? c.decode(Pairs.self, forKey: .langsMore)) ?? Pairs(items: [])
     }
 }
 
@@ -99,6 +103,9 @@ enum Lists {
     static var requestKinds: Pairs { data.requestKinds }
     static var education: Pairs { data.education }
     static var langs: Pairs { data.langs }
+    static var langsMore: Pairs { data.langsMore }
+    /// Every spoken language the app knows (the short list, then the wider one): for showing a profile.
+    static var allLangs: Pairs { Pairs(items: data.langs.items + data.langsMore.items) }
     static var interests: Pairs { data.interests }
     static var hasKids: Pairs { data.hasKids }
     static var wantsKids: Pairs { data.wantsKids }

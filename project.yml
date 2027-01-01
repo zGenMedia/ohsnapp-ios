@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "4"
+    CURRENT_PROJECT_VERSION: "5"
 packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
@@ -18,6 +18,10 @@ packages:
   GoogleMobileAds:
     url: https://github.com/googleads/swift-package-manager-google-mobile-ads
     majorVersion: 13.0.0
+  # v43 Sign in with Google (9.x has the nonce sign-in that Supabase needs)
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    majorVersion: 9.0.0
 targets:
   OhSnapp:
     type: application
@@ -30,6 +34,8 @@ targets:
         product: Supabase
       - package: GoogleMobileAds
         product: GoogleMobileAds
+      - package: GoogleSignIn
+        product: GoogleSignIn
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ca.ohsnapp.app
@@ -55,7 +61,14 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, fr]
         LSApplicationQueriesSchemes: [mailto]
+        # Sign in with Google returns to the app through its reversed iPhone client ID.
+        GIDClientID: 358994233583-l86eom0qiginaj5flbp1qgc11u73bmat.apps.googleusercontent.com
+        CFBundleURLTypes:
+          - CFBundleURLName: google-sign-in
+            CFBundleURLSchemes: [com.googleusercontent.apps.358994233583-l86eom0qiginaj5flbp1qgc11u73bmat]
         ITSAppUsesNonExemptEncryption: false
+        # Photo check (Verified badge): the member takes one photo doing a pose.
+        NSCameraUsageDescription: Oh Snapp uses the camera when you take a photo for your photo check.
         UIAppFonts:
           - DMSans-Regular.ttf
           - DMSans-Medium.ttf

@@ -178,6 +178,7 @@ func openSavedRef() async -> Bool {
 /// Send a request with an optional note (like + note).
 struct RequestSheet: View {
     let p: PublicProfile
+    var prefill = ""
     let done: (String?) -> Void
     let close: () -> Void
     @State private var note = ""
@@ -192,6 +193,7 @@ struct RequestSheet: View {
             Field(label: "Your note (optional)", text: $note, hint: "\(note.count) / 300", maxLen: 300, multiline: true, minLines: 3)
         }
         .wordCheck($check, post: false) { send() }
+        .onAppear { if note.isEmpty { note = prefill } }
     }
     private func send() {
         busy = true
@@ -248,7 +250,13 @@ struct StatsCard: View {
         CardBox {
             Text(L("Your profile stats")).font(Fonts.title()).foregroundColor(Brand.text)
             if let s = st {
-                Text("\(s.likes) " + L(s.likes == 1 ? "like your profile received" : "likes your profile received")).font(Fonts.body(17)).foregroundColor(Brand.text)
+                Button { state.go(.myLikes) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(s.likes) " + L(s.likes == 1 ? "like your profile received" : "likes your profile received")).font(Fonts.body(17)).foregroundColor(Brand.text)
+                        Text(L("See who they are") + " ›").font(Fonts.bold()).foregroundColor(Brand.pink)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 Text("\(s.passes) " + L(s.passes == 1 ? "profile you passed on" : "profiles you passed on")).font(Fonts.body(17)).foregroundColor(Brand.text)
             } else { SkelBox(height: 60) }
             ToggleRow(title: "Show these numbers on my profile.", detail: "Off: only you see them.", isOn: on) { v in
@@ -267,6 +275,48 @@ struct StatsCard: View {
             if let id = Api.uid { s = try? await Api.profileStats(id) }
             st = s ?? ProfileStats(likes: 0, passes: 0, shown: on)
             on = st?.shown ?? on
+        }
+    }
+}
+
+/// Everyone who likes my profile (opened from the number in "Your profile stats"); same list as the website.
+struct MyLikesScreen: View {
+    @EnvironmentObject var state: AppState
+    @State private var list: [PublicProfile]?
+    @State private var more = false
+    @State private var busy = false
+    private let page = 60
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                BackButton()
+                Title("People who like your profile")
+                if let l = list {
+                    if l.isEmpty { Muted("Nobody yet.") } else {
+                        Muted("Tap someone to open their profile.")
+                        LikesGrid(people: l) { x in
+                            if x.matchId != nil { return L("It's a match!") }
+                            if x.myChoice == "pass" { return L("You passed") }
+                            return Lists.communityShort[x.community].map { L($0) } ?? ""
+                        }
+                        if more { SoftButton("Show more people", full: true) { loadMore() }.disabled(busy) }
+                    }
+                } else { SkeletonRows() }
+            }
+            .padding(16)
+        }
+        .background(Brand.bg)
+        .task {
+            guard list == nil else { return }
+            do { let l = try await Api.myLikes(0, limit: page); list = l; more = l.count == page } catch { state.fail(error, "Could not load"); list = [] }
+        }
+    }
+    private func loadMore() {
+        guard !busy, let l = list else { return }
+        busy = true
+        Task {
+            do { let m = try await Api.myLikes(l.count, limit: page); list = l + m; more = m.count == page } catch { state.fail(error, "Could not load") }
+            busy = false
         }
     }
 }
@@ -327,8 +377,8 @@ struct SnapViewer: View {
                     }
                 }
                 .accessibilityLabel(L("View-once photo"))
-                let stamp = AppState.shared.me?.displayName ?? ""
-                VStack(spacing: 60) { ForEach(0..<6, id: \.self) { _ in Text(stamp + "   ·   " + stamp).font(Fonts.bold(18)).foregroundColor(.white.opacity(0.22)) } }
+                let stamp = "OhSnapp.ca · " + L("From") + " " + from // the sender, never the viewer (Jay, Dec 17)
+                VStack(spacing: 60) { ForEach(0..<6, id: \.self) { _ in Text(verbatim: stamp).font(Fonts.bold(18)).foregroundColor(.white.opacity(0.22)) } }
                     .rotationEffect(.degrees(-24)).allowsHitTesting(false).accessibilityHidden(true)
             }
             VStack {

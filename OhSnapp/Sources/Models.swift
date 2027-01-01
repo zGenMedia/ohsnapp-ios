@@ -71,6 +71,8 @@ struct MyProfile: Decodable, Equatable {
     var showStats: Bool?
     /// My wishlist link (only my matches can see it; v37).
     var wishlistUrl: String?
+    /// v44: up to 3 first-date ideas.
+    var dateIdeas: [String]?
     // v36: photo + name on my invite link preview. nil = default: on, but off in Quebec and for private profiles.
     var shareFace: Bool?
 
@@ -141,6 +143,8 @@ struct PublicProfile: Decodable, Identifiable, Hashable {
     var theirNote: String?
     var myNote: String?
     var stats: ProfileStats?
+    /// v44: up to 3 first-date ideas.
+    var dateIdeas: [String]?
 
     var pics: [String] { (photos ?? []).filter { !$0.hasPrefix("data:") } }
     var isVerified: Bool { verified ?? false }
@@ -210,7 +214,7 @@ struct ConsentRow: Decodable, Hashable { var purpose: String; var granted: Bool;
 
 struct PrivacyRequest: Decodable, Hashable { var kind: String; var status: String?; var createdAt: String?; var response: String? }
 
-struct SiteStatus: Decodable { var prelaunch: Bool? ; var goal: Int?; var members: Int? }
+struct SiteStatus: Decodable { var prelaunch: Bool? ; var goal: Int?; var members: Int?; var demoOpen: Bool? }
 
 /// Today's likes (like_status() in the database). The admin sets the number on the website; 0 = no limit.
 struct LikeStatus: Decodable {

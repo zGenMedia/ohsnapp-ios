@@ -6,7 +6,7 @@ const FR = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'OhSnapp', 'Res
 const frSwift = fs.readFileSync(path.join(DIR, 'Fr.swift'), 'utf8');
 const pats = [...frSwift.matchAll(/\(#"((?:[^"]|"(?!#))*)"#,/g)].map(m => new RegExp('^(?:' + m[1] + ')$'));
 // Strings the user never sees, or that are not words (code, keys, logs, formats, fonts, symbols).
-const SKIP = /^(DAILY_LIKES_USED|EEE.*|MMM|LIKE|PASS|SAVE|English|Français|OhSnapp iOS.*|lang|Lady Marmalade, Queen St E|my city|Welcome to Oh Snapp7!|[a-z]+[A-Z][A-Za-z]*|y{4}-.*)$|not loaded$|not recorded$|^CI[A-Z]|^input|^NS|^UI|^GAD|Oh Snapp invite$/;
+const SKIP = /^(iPhone|iPad|Android|CrOS|Chromebook|Windows|Mac|Linux|Edge|Opera|Firefox|Chrome|Safari|SamsungBrowser|Safari\/|OPR\/\|Opera|Chrome\/|CFNetwork\|supabase-swift|Macintosh\|Mac OS X|FBAN\|FBAV\|FB_IAB|EdgA\?\/\|EdgiOS|FxiOS\|Firefox\/|CriOS\|Chrome\/|DAILY_LIKES_USED|EEE.*|MMM|LIKE|PASS|SAVE|English|Français|OhSnapp iOS.*|OhSnapp\.ca ·|lang|Lady Marmalade, Queen St E|my city|Welcome to Oh Snapp7!|[a-z]+[A-Z][A-Za-z]*|y{4}-.*)$|not loaded$|not recorded$|^CI[A-Z]|^input|^NS|^UI|^GAD|Oh Snapp invite$|^iPhone app \(|^notifications not available$/;
 const miss = [];
 // Reads Swift string literals (with nested \( ... ) that may hold their own strings) and renders each
 // twice: once taking the first quoted choice inside every \( ... ), once the last. Other \( ... ) become "7".

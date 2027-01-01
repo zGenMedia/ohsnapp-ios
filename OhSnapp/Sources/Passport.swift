@@ -65,7 +65,7 @@ struct CitySearch: View {
 struct PassportSheet: View {
     let close: () -> Void
     @EnvironmentObject var state: AppState
-    @State private var city: Int?
+    @State private var city: City?
     @State private var until = todayKey(plus: 7)
     @State private var err: String?
     @State private var busy = false
@@ -76,7 +76,7 @@ struct PassportSheet: View {
         let on = travelActive(me)
         SheetFrame("✈ Passport", confirm: on ? "Update my trip" : "Turn on Passport", confirmEnabled: !busy, onConfirm: confirm, close: close) {
             Muted("Going somewhere? Pick the city and the last day of your trip. Discover and Meet-ups then show people there, and your profile says you are visiting, so locals know. It switches off by itself after your trip.")
-            CitySearch(label: "City you are visiting", picked: city) { city = $0 }
+            PlaceSearch(label: "City you are visiting", picked: city) { city = $0 }
             PickField(label: "Last day of your trip", options: (0...30).map { let d = todayKey(plus: $0); return (d, dayText(d)) },
                       value: until, verbatimOptions: true) { if let v = $0 { until = v } }
             Muted("Up to 30 days from today.")
@@ -91,15 +91,14 @@ struct PassportSheet: View {
             guard !started else { return }
             started = true
             if on, let me {
-                city = ALL_CITIES.firstIndex { cityLabel($0) == me.travelCity }
+                city = Places.shared.byLabel(me.travelCity) ?? ALL_CITIES.first { cityLabel($0) == me.travelCity }
                 until = String((me.travelUntil ?? todayKey(plus: 7)).prefix(10))
             }
         }
     }
 
     private func confirm() {
-        guard let k = city, k < ALL_CITIES.count else { err = "Choose the city you are visiting."; return }
-        let c = ALL_CITIES[k]
+        guard let c = city else { err = "Choose the city you are visiting from the list."; return }
         save(["travel_city": .string(cityLabel(c)), "travel_lat": .double(c.lat), "travel_lng": .double(c.lng), "travel_until": .string(until)],
              "Passport is on. Have a great trip!")
     }

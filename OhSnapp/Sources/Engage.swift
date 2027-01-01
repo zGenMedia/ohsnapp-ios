@@ -15,14 +15,20 @@ final class Quiz: ObservableObject {
 
 func chemWord(_ c: Int) -> String { c >= 75 ? "Great fit" : c >= 62 ? "Good fit" : "Worth a look" }
 
-/// "Online now" (active in the last 10 minutes) or "Active today" (last 24 hours). Hidden if they switched it off.
+/// "Online now" (last 10 minutes), "Active today" (24 hours) or "Active yesterday" (48 hours). Nil if hidden or older.
+func activeLabel(_ p: PublicProfile) -> String? {
+    guard let d = parseDate(p.lastActive) else { return nil }
+    let m = Date().timeIntervalSince(d) / 60
+    return m < 10 ? "Online now" : m < 1440 ? "Active today" : m < 2880 ? "Active yesterday" : nil
+}
+/// "Online now", "Active today" or "Active yesterday". Hidden if they switched it off.
 struct ActiveBadge: View {
     let p: PublicProfile
     var body: some View {
         if let d = parseDate(p.lastActive) {
             let m = Date().timeIntervalSince(d) / 60
-            if m < 1440 {
-                let (label, color): (String, Color) = m < 10 ? ("Online now", Brand.good) : ("Active today", Brand.warn)
+            if m < 2880 {
+                let (label, color): (String, Color) = m < 10 ? ("Online now", Brand.good) : m < 1440 ? ("Active today", Brand.warn) : ("Active yesterday", Brand.muted)
                 HStack(spacing: 6) {
                     SwiftUI.Circle().fill(color).frame(width: 10, height: 10)
                     Text(L(label)).font(Fonts.bold()).foregroundColor(color)
@@ -96,7 +102,7 @@ struct QuizScreen: View {
 
     var body: some View {
         let total = Lists.quiz.count
-        let wait = state.prelaunch && state.me?.demo != true
+        let wait = state.discoverWaits && state.me?.demo != true
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if i < 0 {
@@ -198,7 +204,7 @@ struct QuickScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Spacer().frame(height: 30)
-                        let wait = state.prelaunch && state.me?.demo != true
+                        let wait = state.discoverWaits && state.me?.demo != true
                         Title(i > 0 ? "Nice! \(i) answered" : wait ? "Matching opens soon" : "You have seen everyone for now")
                         Text(L(i > 0 ? "You said yes to \(yes). When someone says yes back, it's a match." : wait ? "Take the chemistry quiz now, so you are ready the moment it opens." : "New members join every day. Check back soon."))
                             .font(Fonts.title()).foregroundColor(Brand.text)

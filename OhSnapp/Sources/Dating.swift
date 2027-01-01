@@ -521,6 +521,7 @@ struct ProfileScreen: View {
     @State private var busy = false
     @State private var first = true
     @State private var request = false
+    @State private var ideaNote = ""
 
     var body: some View {
         Group {
@@ -601,6 +602,10 @@ struct ProfileScreen: View {
                     if let a = x.promptA, !a.isEmpty {
                         CardBox { Text(L(x.promptQ ?? "")).font(Fonts.title()).foregroundColor(Brand.pink); Para(a, verbatim: true, font: Fonts.body(17)) }
                     }
+                    DateIdeasCard(p: x, mine: x.id == Api.uid) { idea in
+                        let line = L("Date idea") + ": \(idea)? " + L("I would love to go with you.")
+                        if let mid = matchId { state.draft = line; openChat(x, mid) } else { ideaNote = line; request = true }
+                    }
                     facts(x)
                     if (x.listeningText ?? "").isEmpty == false || (x.listeningUrl ?? "").isEmpty == false {
                         CardBox {
@@ -620,8 +625,9 @@ struct ProfileScreen: View {
                             }
                         }
                     }
+                    if loaded && !(x.demo ?? false) { VipProfileSection(p: x) }
                     if loaded && matchId == nil && x.myChoice != "like" && x.id != Api.uid {
-                        SoftButton("Send a request with a note") { request = true }.frame(maxWidth: .infinity)
+                        SoftButton("Send a request with a note") { ideaNote = ""; request = true }.frame(maxWidth: .infinity)
                     }
                     LinkButton("Report or block \(n)", color: Brand.muted) { more = x }.frame(maxWidth: .infinity)
                 }
@@ -632,8 +638,8 @@ struct ProfileScreen: View {
         .fullScreenCover(item: $lightbox) { s in Lightbox(photos: photos, name: n, i: s.id) { lightbox = nil } }
         .moreMenu($more, matchId: matchId) { Deck.shared.done.insert(x.id); state.back() }
         .sheet(isPresented: $request) {
-            RequestSheet(p: x, done: { mid in
-                request = false; Deck.shared.done.insert(x.id); reload += 1
+            RequestSheet(p: x, prefill: ideaNote, done: { mid in
+                request = false; ideaNote = ""; Deck.shared.done.insert(x.id); reload += 1
                 if let m = mid { state.matchPop = MatchPopInfo(p: x, matchId: m) }
             }, close: { request = false })
         }
@@ -641,7 +647,7 @@ struct ProfileScreen: View {
 
     @ViewBuilder func facts(_ x: PublicProfile) -> some View {
         let keep: (String?) -> String? = { $0 == "private" ? nil : $0 }
-        let langs = (x.languages ?? []).compactMap { Lists.langs[$0] }.map { L($0) }
+        let langs = (x.languages ?? []).compactMap { Lists.allLangs[$0] }.map { L($0) }
         let f: [String] = (x.ethnicity ?? []).compactMap { Lists.ethnicity[$0] }.map { L($0) } + [
             x.occupation.flatMap { $0.isEmpty ? nil : $0 },
             Lists.education[x.education].map { L($0) },

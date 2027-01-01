@@ -51,6 +51,8 @@ struct MatchesScreen: View {
         let fresh = l.filter { $0.lastBody == nil }
         // Newest chats on top; older ones a page at a time.
         let talking = l.filter { $0.lastBody != nil }.sorted { (parseDate($0.lastAt) ?? .distantPast) > (parseDate($1.lastAt) ?? .distantPast) }
+        AlertAsk()
+        VipAskBanner(reloadKey: inbox.tick)
         SectionLine(likes.isEmpty ? "Likes you" : "Likes you (\(likes.count))")
         Muted(likes.isEmpty ? "When someone likes you, they show up here first, so you can like them back for an instant match."
               : "These people already like you. Open a profile and like them back: it's an instant match.")
