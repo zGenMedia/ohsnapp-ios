@@ -1,0 +1,7 @@
+1.0.0
+5
+ca.ohsnapp.app
+
+Non-fat file: Payload/Oh Snapp.app/Oh Snapp is architecture: arm64
+113f96f3ab75b162c3176e7b032e2ec424e41b60be3d0cfe36a31b1294ee25a5  OhSnapp.ipa
+-rw-r--r--  1 runner  staff  8141121 Jan  1 16:24 OhSnapp.ipa
