@@ -42,7 +42,7 @@ enum GoogleAuth {
         }
         guard let token else { return false }
         _ = try await Api.client.auth.signInWithIdToken(credentials: OpenIDConnectCredentials(
-            provider: .google, idToken: token, nonce: raw, gotrueMetaSecurity: AuthMetaSecurity(captchaToken: captcha)))
+            provider: .google, idToken: token, nonce: raw, gotrueMetaSecurity: captcha.map { AuthMetaSecurity(captchaToken: $0) }))
         GIDSignIn.sharedInstance.signOut() // Oh Snapp keeps its own sign-in; Google's is not needed after this
         return true
     }
